@@ -1,4 +1,4 @@
-using VGCore;
+using Corel.Interop.VGCore;
 using System.Text.RegularExpressions;
 
 namespace StickerLayout;
@@ -79,7 +79,7 @@ internal static partial class Drawing
         }
     }
 
-    public static string Write(VGCore.Application app,Document doc,string output,int pageIn,PagePlan[] plans,bool current,Action<string> stage,Action showPages)
+    public static string Write(Corel.Interop.VGCore.Application app,Document doc,string output,int pageIn,PagePlan[] plans,bool current,Action<string> stage,Action showPages)
     {
         Check(plans.Length>0,"Нет страниц для размещения.");
         Check(plans.All(plan=>plan.Name.Length<=PagePlan.TitleLimit && plan.SourcePath==output),"Проверьте исходный путь и длину имён страниц.");

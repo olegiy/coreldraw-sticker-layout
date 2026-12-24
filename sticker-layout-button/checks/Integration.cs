@@ -1,5 +1,5 @@
 using StickerLayout;
-using VGCore;
+using Corel.Interop.VGCore;
 
 internal static class Integration
 {
@@ -8,7 +8,7 @@ internal static class Integration
         using var mutex=new Mutex(false,@"Local\CorelDrawMcp_v27");
         if(!mutex.WaitOne(5000))throw new Exception("CorelDRAW занят");
         using var filter=new CorelCallFilter();
-        var app=(VGCore.Application)Activator.CreateInstance(Type.GetTypeFromProgID("CorelDRAW.Application.27",true)!)!;
+        var app=(Corel.Interop.VGCore.Application)Activator.CreateInstance(Type.GetTypeFromProgID("CorelDRAW.Application.27",true)!)!;
         if(app.Documents.Count!=0) throw new Exception("Проверка требует отдельной сессии.");
         string path=Path.Combine(Directory.CreateTempSubdirectory("StickerMulti-").FullName,"Виды.cdr");
         File.Copy(args[0],path);

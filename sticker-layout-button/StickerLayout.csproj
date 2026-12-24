@@ -10,8 +10,10 @@
   <ItemGroup>
     <Compile Remove="setup/**/*.cs" />
     <Compile Remove="checks/**/*.cs" />
-    <Reference Include="VGCore.Interop">
+    <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))">
       <HintPath>$(CorelInterop)</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+      <Private>false</Private>
     </Reference>
     <None Include="../coreldraw-roll-sticker-layout/scripts/plan_single_sticker.py"
           Link="plan_single_sticker.py" CopyToOutputDirectory="PreserveNewest" />

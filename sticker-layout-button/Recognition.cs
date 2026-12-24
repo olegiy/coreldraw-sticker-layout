@@ -1,4 +1,4 @@
-using VGCore;
+using Corel.Interop.VGCore;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -85,7 +85,7 @@ internal static partial class Drawing
         return cutting ? [s] : [];
     }
 
-    internal static string[] SelectedContourColors(VGCore.Application app)
+    internal static string[] SelectedContourColors(Corel.Interop.VGCore.Application app)
     {
         IEnumerable<string> Names(Shape shape)
         {
@@ -109,13 +109,13 @@ internal static partial class Drawing
         return int.TryParse(match.Groups[1].Value,out int n)?n:null;
     }
 
-    private static ShapeRange Range(VGCore.Application app,IEnumerable<Shape> shapes)
+    private static ShapeRange Range(Corel.Interop.VGCore.Application app,IEnumerable<Shape> shapes)
     {
         var range=app.CreateShapeRange();
         foreach(var s in shapes) range.Add(s);
         return range;
     }
-    internal static bool SelectSource(VGCore.Application app,Document doc,int page,Artwork art)
+    internal static bool SelectSource(Corel.Interop.VGCore.Application app,Document doc,int page,Artwork art)
     {
         Check(ReferenceEquals(app.ActiveDocument,doc) && doc.ActivePage.Index==page,"Активная страница изменилась.");
         var ids=art.Selection.ToHashSet();
@@ -309,7 +309,7 @@ internal static partial class Drawing
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
-    internal static void InspectRecognition(VGCore.Application app,Document doc)
+    internal static void InspectRecognition(Corel.Interop.VGCore.Application app,Document doc)
     {
         var scale=app.ConvertUnits(1,doc.Unit,cdrUnit.cdrMillimeter);
         var selected=All(app.ActiveSelectionRange).Select(s=>s.StaticID).ToHashSet();
@@ -333,7 +333,7 @@ internal static partial class Drawing
         if(ProgressFeed.Stop?.WaitOne(0)==true)throw new OperationCanceledException();
     }
 
-    internal static ScanResult Scan(VGCore.Application app,Document doc,IWin32Window owner,bool test)
+    internal static ScanResult Scan(Corel.Interop.VGCore.Application app,Document doc,IWin32Window owner,bool test)
     {
         TraceScan("Начало · активная страница и выделение");
         var page=doc.ActivePage;

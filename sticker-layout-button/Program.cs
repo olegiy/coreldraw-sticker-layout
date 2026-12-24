@@ -1,15 +1,42 @@
 using System.Globalization;
 using System.Diagnostics;
 using System.Windows.Forms;
-using VGCore;
+using Corel.Interop.VGCore;
 
 namespace StickerLayout;
 
 internal static class Program
 {
+    private static int CorelVersion()
+    {
+        string path=Path.Combine(AppContext.BaseDirectory,"corel-version.txt");
+        if(!File.Exists(path))return 27;
+        if(int.TryParse(File.ReadAllText(path),out int version) && version is >=25 and <=27)
+            return version;
+        throw new InvalidDataException("Версия CorelDRAW в настройках установки не поддерживается.");
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--check-corel", var reportPath])
+        {
+            try
+            {
+                if(Process.GetProcessesByName("CorelDRW").Length==0)
+                    throw new InvalidOperationException("Сначала откройте CorelDRAW.");
+                int version=CorelVersion();
+                var app=(Corel.Interop.VGCore.Application)Activator.CreateInstance(
+                    Type.GetTypeFromProgID($"CorelDRAW.Application.{version}",true)!)!;
+                File.WriteAllText(reportPath,$"CorelDRAW {version}, окно {app.AppWindow.Handle}, документов {app.Documents.Count}");
+                return 0;
+            }
+            catch(Exception ex)
+            {
+                File.WriteAllText(reportPath,ex.ToString());
+                return 1;
+            }
+        }
         string? signal=Environment.GetEnvironmentVariable("STICKER_PROGRESS_SIGNAL");
         if(signal==null && args is ["--window", _] or ["--watch-test", _])
         {
@@ -40,8 +67,9 @@ internal static class Program
         if (inspect) Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (test) Console.OutputEncoding = System.Text.Encoding.UTF8;
         ApplicationConfiguration.Initialize();
-        using var mutex = new Mutex(false, @"Local\CorelDrawMcp_v27");
-        VGCore.Document? testDocument = null;
+
+        Mutex? mutex=null;
+        Corel.Interop.VGCore.Document? testDocument = null;
         string? testPath = null;
         CorelCallFilter? filter = null;
         Mutex? windowInstance = null;
@@ -55,6 +83,8 @@ internal static class Program
         bool fixture = testCase is "1" or "separate" or "max" or "undoLayers";
         try
         {
+            int version=CorelVersion();
+            mutex=new Mutex(false,$@"Local\CorelDrawMcp_v{version}");
             if (!test && !inspect && (args.Length != 2 || args[0] != "--window" || !int.TryParse(args[1], out _)))
             {
                 throw new InvalidOperationException("Запустите команду из CorelDRAW.");
@@ -76,8 +106,8 @@ internal static class Program
             Drawing.ContourColors = inspect && args.Length==2 ? ContourSettings.Parse(args[1]) :
                 test ? ContourSettings.Parse(ContourSettings.Default) : ContourSettings.Load();
             filter = new CorelCallFilter();
-            var app = (VGCore.Application)Activator.CreateInstance(
-                Type.GetTypeFromProgID("CorelDRAW.Application.27", true)!)!;
+            var app = (Corel.Interop.VGCore.Application)Activator.CreateInstance(
+                Type.GetTypeFromProgID($"CorelDRAW.Application.{version}", true)!)!;
             if (inspect)
                 return Locked(mutex, () =>
                 {
@@ -91,6 +121,8 @@ internal static class Program
                     }
                     return 0;
                 });
+            if(!test && int.Parse(args[1],CultureInfo.InvariantCulture)!=app.AppWindow.Handle)
+                throw new InvalidOperationException("Этот макрос установлен для другой версии или окна CorelDRAW. Запустите кнопку в выбранной при установке версии.");
             var owner = new Owner(app.AppWindow.Handle);
             var original = Locked(mutex, () =>
             {
@@ -101,7 +133,7 @@ internal static class Program
                     if(scratch)
                     {
                         testDocument=app.CreateDocument();
-                        testDocument.Unit=VGCore.cdrUnit.cdrMillimeter;
+                        testDocument.Unit=Corel.Interop.VGCore.cdrUnit.cdrMillimeter;
                         if(testCase=="holes")
                         {
                             var layer=testDocument.ActivePage.CreateLayer("CutContour");
@@ -396,7 +428,7 @@ internal static class Program
         {
             if (testDocument is not null)
             {
-                try { Locked(mutex, () => {
+                try { Locked(mutex!, () => {
                     if(scratch && string.IsNullOrEmpty(testDocument.FilePath))
                     {
                         testDocument.Dirty=false;
@@ -412,6 +444,7 @@ internal static class Program
                 catch { }
             }
             // The drawing command and every user dialog have finished. Any remaining work is local cleanup.
+            mutex?.Dispose();
             ProgressFeed.Send("exit");
             if (ownsWindow) ArmExitWatchdog();
             try

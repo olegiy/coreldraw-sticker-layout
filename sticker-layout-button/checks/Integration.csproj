@@ -11,6 +11,6 @@
   <ItemGroup>
     <Compile Include="Integration.cs" />
     <Compile Include="../CorelCallFilter.cs" />
-    <Reference Include="VGCore.Interop"><HintPath>$(CorelInterop)</HintPath></Reference>
+    <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))"><HintPath>$(CorelInterop)</HintPath></Reference>
   </ItemGroup>
 </Project>

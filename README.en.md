@@ -4,6 +4,8 @@
 
 A Windows x64 macro for CorelDRAW 2026 that arranges stickers into blocks for roll printing and contour cutting. Select several roll widths to compare layouts for the same order. Calculations run locally.
 
+**Compatibility** — CorelDRAW 2026 x64 with VBA has been tested. CorelDRAW 2024 and 2025 x64 with VBA are experimental. [Download the installer](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest).
+
 ## Prepare a job
 
 1. Select whole designs or clear the selection to process the active page. Group the parts of each design. Cut contours can be on a separate layer and can include interior holes. Artwork without a contour is duplicated without adding a cut line.
@@ -26,10 +28,10 @@ Zero and negative gaps stay fixed. Turn off maximum fill when spacing is critica
 
 ## Build and connect
 
-This repository contains source code. You need CorelDRAW 2026 x64 with VBA, the .NET 10 SDK, Python 3.12 and a local VGCore.Interop.dll assembly for your CorelDRAW environment. Run PowerShell from the repository root and substitute your local paths.
+Build requirements are CorelDRAW 2026 x64 with VBA, the .NET 10 SDK and Python 3.12. The script locates the official Corel.Interop.VGCore.dll through the Windows registry. Pass `-CorelInterop` to supply a different path. The compiler embeds the required COM interface definitions. The installer detects CorelDRAW 2024–2026 and lets you choose when several versions are installed. Versions 2024 and 2025 are experimental. Each Windows user profile uses one selected CorelDRAW version at a time.
 
 ```powershell
-.\build.ps1 -CorelInterop 'C:\SDK\VGCore.Interop.dll' -Python 'C:\Python312\python.exe' -Test
+.\build.ps1 -Python 'C:\Python312\python.exe' -Test
 ```
 
 Copy the contents of `sticker-layout-button\bin\portable` to `%LOCALAPPDATA%\OpenBot\CorelStickerLayout`. Keep `python-path.txt` pointing to your Python executable. In the VBA editor, create a standard module named **StickerCommand** in your GMS project and paste the [macro source](sticker-layout-button/setup/StickerCommand.bas). Save the project and assign **RunLayout** to a toolbar button. An [icon](deliverables/Иконка-раскладка-ряд.ico) is included.

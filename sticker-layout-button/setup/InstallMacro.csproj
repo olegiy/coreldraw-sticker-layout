@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="VGCore.Interop">
+    <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))">
       <HintPath>$(CorelInterop)</HintPath>
     </Reference>
   </ItemGroup>

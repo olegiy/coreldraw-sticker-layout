@@ -1,4 +1,4 @@
-using VGCore;
+using Corel.Interop.VGCore;
 
 const string projectName = "OpenBotStickerLayout";
 const string moduleName = "StickerCommand";
@@ -30,7 +30,7 @@ static void Install(string[] args)
     if (!mutex.WaitOne(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("CorelDRAW занят.");
     try
     {
-        var application = (VGCore.Application)Activator.CreateInstance(
+        var application = (Corel.Interop.VGCore.Application)Activator.CreateInstance(
             Type.GetTypeFromProgID("CorelDRAW.Application.27", true)!)!;
         var projects = application.GMSManager.Projects;
         var known = Enumerable.Range(1, projects.Count).Select(index => projects[index])

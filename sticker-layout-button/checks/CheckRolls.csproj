@@ -11,7 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="CheckRolls.cs;../Planner.cs;../Drawing.cs;../Recognition.cs;../LayoutForm.cs;../LayoutWatch.cs;../ContourSettings.cs" />
-    <Reference Include="VGCore.Interop"><HintPath>$(CorelInterop)</HintPath></Reference>
+    <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))"><HintPath>$(CorelInterop)</HintPath></Reference>
     <None Include="../../coreldraw-roll-sticker-layout/scripts/plan_single_sticker.py" Link="plan_single_sticker.py" CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>

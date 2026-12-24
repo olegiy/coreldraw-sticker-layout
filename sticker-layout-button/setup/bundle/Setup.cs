@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using Microsoft.Win32;
 
 class Setup {
- const string Title="Разложить наклейки — CorelDRAW 2026", Macro="OpenBotStickerLayout.gms",
+ const string Title="Разложить наклейки — CorelDRAW", Macro="OpenBotStickerLayout.gms",
  Command="OpenBotStickerLayout.StickerCommand.RunLayout", Icon="b665aa7b-f4ba-47b6-a383-e0aabc59bf11",
  Bar="c2b44f69-6dec-444e-a37e-5dbf7ff43dae", Button="6244d835-733a-45d7-8fa9-eeb96eaa8f15";
  static string Join(params string[] p){return Path.Combine(p);}
@@ -40,20 +40,69 @@ class Setup {
  using(var s=icon.Open()){s.SetLength(0);s.Write(ico,0,ico.Length);}
  }}
  static void Closed(){if(Process.GetProcessesByName("CorelDRW").Length>0||Process.GetProcessesByName("StickerLayout").Length>0)throw new Exception("Сохраните работу и закройте CorelDRAW и окно раскладки. Затем снова запустите установщик.");}
+ sealed class CorelTarget
+ {
+     internal int Version;
+     internal string Draw;
+     internal string Library;
+     public override string ToString(){return "CorelDRAW "+(Version+1999)+(Version<27?" (экспериментально)":"");}
+ }
+
+ static CorelTarget FindCorel(int version)
+ {
+     using(var machine=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64))
+     using(var key=machine.OpenSubKey(@"SOFTWARE\Corel\CorelDRAW\"+version+".0"))
+     using(var server=Registry.ClassesRoot.OpenSubKey(@"CorelDRAW.Application."+version+@"\CLSID"))
+     {
+         var programs=key==null?null:key.GetValue("ProgramsDir") as string;
+         if(string.IsNullOrWhiteSpace(programs)||server==null||!File.Exists(Join(programs,"CorelDRW.exe")))return null;
+         var interop=Join(programs,"Assemblies","Corel.Interop.VGCore.dll");
+         if(!File.Exists(interop)||AssemblyName.GetAssemblyName(interop).Version.Major!=version)return null;
+         return new CorelTarget {
+             Version=version,Library=interop,
+             Draw=Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Corel",
+                 "CorelDRAW Graphics Suite "+(version+1999),"Draw")
+         };
+     }
+ }
+
+ static CorelTarget ChooseCorel(CorelTarget[] targets)
+ {
+     if(targets.Length==1)return targets[0];
+     using(var form=new Form{Text=Title,StartPosition=FormStartPosition.CenterScreen,
+         FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new System.Drawing.Size(460,145),
+         MinimizeBox=false,MaximizeBox=false})
+     {
+         var title=new Label{Text="В какой версии CorelDRAW установить кнопку?",Left=16,Top=16,Width=420};
+         var versions=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Left=16,Top=46,Width=420};
+         versions.Items.AddRange(targets);
+         versions.SelectedIndex=0;
+         var ok=new Button{Text="Продолжить",Left=212,Top=92,Width=108,DialogResult=DialogResult.OK};
+         var cancel=new Button{Text="Отмена",Left=328,Top=92,Width=108,DialogResult=DialogResult.Cancel};
+         form.Controls.AddRange(new Control[]{title,versions,ok,cancel});
+         form.AcceptButton=ok;
+         form.CancelButton=cancel;
+         return form.ShowDialog()==DialogResult.OK?(CorelTarget)versions.SelectedItem:null;
+     }
+ }
+
  [STAThread] static int Main(string[] args){
  bool test=args.Length==2&&args[0]=="--check";
  Application.EnableVisualStyles();
  try{
  string root=test?Path.GetFullPath(args[1]):Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
- string draw=test?Join(root,"Draw"):Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Corel","CorelDRAW Graphics Suite 2026","Draw");
+ var targets=new[]{27,26,25}.Select(FindCorel).Where(t=>t!=null).ToArray();
+ if(targets.Length==0)throw new Exception("Не найден установленный CorelDRAW 2024–2026 x64 с библиотекой автоматизации.");
+ if(!test)Closed();
+ var target=test?targets[0]:ChooseCorel(targets);
+ if(target==null)return 0;
+ string draw=test?Join(root,"Draw"):target.Draw;
  string ws=Join(draw,"Workspace"), gms=Join(draw,"GMS",Macro);
  string parent=Join(root,"OpenBot"), app=Join(parent,"CorelStickerLayout");
  if(!test){
- if(!Environment.Is64BitOperatingSystem||Registry.ClassesRoot.OpenSubKey(@"CorelDRAW.Application.27\CLSID")==null)throw new Exception("Требуется установленный CorelDRAW 2026 (27) x64 с поддержкой VBA.");
- Closed();
- if(MessageBox.Show("Установить раскладку наклеек для текущего пользователя?\n\nБудут добавлены макрос и кнопка на стандартную панель существующих рабочих областей. Прежние файлы будут сохранены в резервной копии.",Title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
+ if(MessageBox.Show("Установить раскладку наклеек для текущего пользователя в "+target+"?\n\nБудут добавлены макрос и кнопка на стандартную панель существующих рабочих областей. Прежние файлы будут сохранены в резервной копии.",Title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
  }
- if(!Directory.Exists(ws)||Directory.GetFiles(ws,"*.cdws").Length==0)throw new Exception("Откройте CorelDRAW 2026 один раз под своей учётной записью, закройте его и повторите установку.");
+ if(!Directory.Exists(ws)||Directory.GetFiles(ws,"*.cdws").Length==0)throw new Exception("Откройте выбранную версию CorelDRAW один раз под своей учётной записью, закройте его и повторите установку.");
  var files=Directory.GetFiles(ws,"*.cdws");
  Directory.CreateDirectory(parent);
  string temp=Join(parent,"StickerTemp-"+Guid.NewGuid().ToString("N"));
@@ -63,6 +112,7 @@ class Setup {
  try{
  using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))
  using(var zip=new ZipArchive(stream,ZipArchiveMode.Read))zip.ExtractToDirectory(temp);
+ File.WriteAllText(Join(work,"corel-version.txt"),target.Version.ToString());
  File.WriteAllText(Join(work,"python-path.txt"),Join(app,"python","python.exe"));
  var start=new ProcessStartInfo(Join(work,"python","python.exe"),"-X utf8 \""+Join(work,"plan_single_sticker.py")+"\" --help"){CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};
  using(var p=Process.Start(start)){var err=p.StandardError.ReadToEnd(); p.WaitForExit(); if(p.ExitCode!=0)throw new Exception("Проверка расчёта не прошла. "+err);}
