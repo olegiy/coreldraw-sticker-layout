@@ -2,6 +2,9 @@ import zipfile,sys,pathlib,io,json,os
 P=pathlib.Path
 py=P(sys.base_prefix)
 assert sys.version_info[:2]==(3,12)
+if len(sys.argv)!=2:
+ raise SystemExit("Pass the path to the release GMS template built from StickerCommand.bas.")
+gms = P(sys.argv[1])
 lib=io.BytesIO()
 with zipfile.ZipFile(lib,'w',zipfile.ZIP_STORED) as z:
  for f in (py/'Lib').rglob('*.py'):
@@ -44,5 +47,5 @@ with zipfile.ZipFile('bin/setup.zip','w',zipfile.ZIP_DEFLATED,compresslevel=5) a
   z.write(py/n,'app/python/'+P(n).name)
  z.writestr('app/python/python312.zip',lib.getvalue())
  z.writestr('app/python/python312._pth','python312.zip\n.\n')
- z.write(P.home()/'AppData/Roaming/Corel/CorelDRAW Graphics Suite 2026/Draw/GMS/OpenBotStickerLayout.gms','OpenBotStickerLayout.gms')
+ z.write(gms, 'OpenBotStickerLayout.gms')
  z.write('../deliverables/Иконка-раскладка-ряд.ico','app/Sticker.ico')

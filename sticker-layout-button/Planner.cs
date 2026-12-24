@@ -24,7 +24,7 @@ internal static class Planner
                 alternatives[v.Gap].AddRange(v.Rolls.Select(Shift));
         }
         var result=new PlannerResult(rolls.ToArray(),alternatives.Select(k=>new Variant(k.Key,k.Value.ToArray())).ToArray());
-        return SelectPlans(result,orders,settings).Select(p=>p with {SourcePath=sourcePath}).ToArray();
+        return SelectPlans(result,orders,settings).Select(p=>p with {SourcePath=sourcePath,English=settings.English}).ToArray();
     }
 
     private static PlannerResult CalculateBatch(Order[] orders,Settings settings)
@@ -33,7 +33,7 @@ internal static class Planner
         var python = File.ReadAllText(Path.Combine(folder, "python-path.txt")).Trim();
         if (!Path.IsPathFullyQualified(python) || !File.Exists(python))
         {
-            throw new InvalidOperationException("Не найден установленный Python для расчёта раскладки.");
+            throw new LayoutMessageException("Не найден установленный Python для расчёта раскладки.","Python was not found. Reinstall Sticker Layout or check the configured Python path.");
         }
         string input = Path.Combine(Path.GetTempPath(), $"StickerSettings-{Guid.NewGuid():N}.json");
         File.WriteAllText(input, JsonSerializer.Serialize(new
@@ -65,7 +65,7 @@ internal static class Planner
             start.ArgumentList.Add("utf8");
             start.ArgumentList.Add(Path.Combine(folder, "plan_single_sticker.py"));
             start.ArgumentList.Add(input);
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("Не удалось запустить расчёт.");
+            using var process = Process.Start(start) ?? throw new LayoutMessageException("Не удалось запустить расчёт.","Could not start the layout planner.");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             var timeout=Stopwatch.StartNew();
@@ -82,14 +82,14 @@ internal static class Planner
             if (!process.HasExited)
             {
                 process.Kill();
-                throw new TimeoutException("Расчёт занял слишком много времени.");
+                throw new LayoutMessageException("Расчёт занял слишком много времени.","The layout calculation timed out.");
             }
             if (process.ExitCode != 0)
             {
                 throw new InvalidOperationException(stderr.GetAwaiter().GetResult().Trim());
             }
             var result = JsonSerializer.Deserialize<PlannerResult>(stdout.GetAwaiter().GetResult(), JsonOptions);
-            return result ?? throw new InvalidDataException("Скрипт расчёта не вернул раскладки.");
+            return result ?? throw new LayoutMessageException("Скрипт расчёта не вернул раскладки.","The planner did not return any layouts.");
         }
         finally { File.Delete(input); }
     }
@@ -140,7 +140,7 @@ internal static class Planner
     internal static PagePlan[] Arrange(RollPlan[] rolls, Order[] orders, Settings s)
     {
         if (rolls.Length != s.Widths.Length * orders.Length)
-            throw new InvalidDataException("Расчёт получен не для всех видов и ширин.");
+            throw new LayoutMessageException("Расчёт получен не для всех видов и ширин.","The planner did not return results for all designs and roll widths.");
         var pages = new List<PagePlan>();
         double spacing = Math.Max(12, Math.Max((double)s.GroupGap, (double)s.Gap));
         double high = (double)s.MaxHeight;
@@ -149,7 +149,7 @@ internal static class Planner
             double roll = (double)width;
             var rows = rolls.Where(r => Math.Abs(r.RollMm - roll) < 0.00011).OrderBy(r => r.Design).ToArray();
             if (!rows.Select(r=>r.Design).SequenceEqual(Enumerable.Range(0,orders.Length)))
-                throw new InvalidDataException("Расчёт ширины неполный.");
+                throw new LayoutMessageException("Расчёт ширины неполный.","The planner returned incomplete results for this roll width.");
             double work = rows[0].WorkingWidthMm;
             var singles = new List<Section>();
             var tails = new List<Section>();
@@ -157,10 +157,10 @@ internal static class Planner
             {
                 var order = orders[r.Design];
                 if (r.Blocks is not {Length: > 0})
-                    throw new InvalidOperationException($"«{order.Art.Name}» не помещается на рулоне {roll:g} мм. Проверьте ширину, высоту и поворот.");
+                    throw new LayoutMessageException($"«{order.Art.Name}» не помещается на рулоне {roll:g} мм. Проверьте ширину, высоту и поворот.",$"“{order.Art.DisplayTitle(s.English)}” does not fit on the {roll:g} mm roll. Check the width, height and rotation.");
                 if (r.Blocks.Length > 2 || r.Blocks.Sum(b => (long)b.Count*b.Repeats) != r.Produced ||
                     r.Produced < (order.Quantity ?? 1))
-                    throw new InvalidDataException("Не совпали количество экземпляров и повторы.");
+                    throw new LayoutMessageException("Не совпали количество экземпляров и повторы.","The planned quantities and repeat counts do not match.");
                 for (int i=0; i<r.Blocks.Length; i++)
                 {
                     var b = r.Blocks[i];
@@ -170,7 +170,7 @@ internal static class Planner
                         b.Grids.Any(g=> g.XMm < 0 || g.YMm < 0 || g.Columns < 1 || g.Rows < 1 ||
                             g.AngleDeg != 0 && (g.AngleDeg != 90 || !order.Rotate) ||
                             g.XMm + (g.Columns-1)*g.StepXMm + (g.AngleDeg==0 ? order.Art.Width : order.Art.Height) > work+0.001))
-                        throw new InvalidDataException($"Проверьте границы и тираж «{order.Art.Name}».");
+                        throw new LayoutMessageException($"Проверьте границы и тираж «{order.Art.Name}».",$"Check the boundaries and quantity for “{order.Art.DisplayTitle(s.English)}”.");
                     if (s.Mode==0 && i>0 && b.Repeats==1)
                         tails.Add(section);
                     else if (s.Mode==0 && r.Blocks.Length==1 && b.Repeats==1 && r.Produced<r.Capacity)
@@ -193,14 +193,14 @@ internal static class Planner
                 if (pieces.Length!=row.Blocks!.Length || pieces[0].Page.Remainder ||
                     (pieces.Length>1 && !pieces[1].Page.Remainder) ||
                     pieces.Sum(x=>(long)x.Part.Block.Count*x.Page.Copies)<(job.Quantity??1))
-                    throw new InvalidDataException($"Не совпали блоки и тираж «{job.Art.Title}».");
+                    throw new LayoutMessageException($"Не совпали блоки и тираж «{job.Art.Title}».",$"The blocks and quantity for “{job.Art.DisplayTitle(s.English)}” do not match.");
             }
         }
         foreach(var page in pages)
         {
             if(page.Sections.Select(part=>part.Job).Distinct().Count()!=page.Sections.Length ||
                 page.ContentHeight>high+0.001 || page.ContentHeight<(double)s.MinHeight-0.001)
-                throw new InvalidDataException("Проверьте высоту и состав общей страницы.");
+                throw new LayoutMessageException("Проверьте высоту и состав общей страницы.","Check the height and designs on the combined page.");
             double bottom=0;
             foreach(var section in page.Sections)
             {
@@ -211,7 +211,7 @@ internal static class Planner
                     b.Grids.Any(g=>g.XMm<0 || g.YMm<0 || g.Rows<1 || g.Columns<1 ||
                         g.AngleDeg!=0 && (g.AngleDeg!=90 || !section.Job.Rotate) ||
                         g.XMm+(g.Columns-1)*g.StepXMm+(g.AngleDeg==0 ? section.Job.Art.Width : section.Job.Art.Height)>page.Work+0.001))
-                    throw new InvalidDataException("Проверьте координаты, зазоры и повторы на странице.");
+                    throw new LayoutMessageException("Проверьте координаты, зазоры и повторы на странице.","Check the positions, gaps and repeats on the page.");
                 bottom=section.End+spacing;
             }
         }
@@ -260,18 +260,25 @@ internal static class Planner
         foreach (var group in pages.GroupBy(p=>p.Roll))
         {
             var first=group.First();
-            var spacing=first.AppliedGap is decimal gap ? $" · зазор {gap:0.##} мм" : "";
-            if(first.SavedLength>=0.01)spacing+=$" · расчётная экономия {first.SavedLength:0.##} мм";
-            yield return $"{group.Key:g} мм · блоков {group.Count()}{spacing}";
+            bool english=first.English;
+            string T(string ru,string en)=>english?en:ru;
+            var culture=System.Globalization.CultureInfo.GetCultureInfo(english?"en-US":"ru-RU");
+            string Number(double value,string format)=>value.ToString(format,culture);
+            string mm=T("мм","mm");
+            string pieces=T("шт.","pcs");
+            var spacing=first.AppliedGap is decimal gap ? $" · {T("зазор","gap")} {gap.ToString("0.##",culture)} {mm}" : "";
+            if(first.SavedLength>=0.01)spacing+=$" · {T("расчётная экономия","estimated savings")} {Number(first.SavedLength,"0.##")} {mm}";
+            yield return english
+                ? $"{Number(group.Key,"g")} mm · {group.Count()} {(group.Count()==1?"block":"blocks")}{spacing}"
+                : $"{Number(group.Key,"g")} мм · блоков {group.Count()}{spacing}";
             foreach (var o in orders)
             {
                 var sections = group.SelectMany(p=>p.Sections.Where(a=>a.Job==o).Select(a=>(Page:p,Block:a.Block))).ToArray();
-                var blocks = sections.Select(x=>x.Block).ToArray();
-                var total = blocks.Sum(b=>(long)b.Count*b.Repeats);
+                var total = sections.Sum(x=>(long)x.Block.Count*x.Block.Repeats);
                 string extra = o.Quantity is int count && count < total ? $" (+{total-count})" : "";
                 string heights=string.Join(" + ",sections.Select(x=>
-                    $"{x.Block.Count} × {x.Block.Repeats} ({(x.Page.Remainder?"остаток, ":"")}{x.Page.BlockHeight:0.##} мм)"));
-                yield return $"{o.Art.Title}   {heights}   всего {total} шт.{extra}";
+                    $"{x.Block.Count} × {x.Block.Repeats} ({(x.Page.Remainder?T("остаток, ","remainder, "):"")}{Number(x.Page.BlockHeight,"0.##")} {mm})"));
+                yield return $"{o.Art.DisplayTitle(english)}   {heights}   {T("всего","total")} {total} {pieces}{extra}";
             }
         }
     }
@@ -314,20 +321,32 @@ internal sealed record PagePlan(double Roll, double Work, double ContentHeight, 
     public double Left => (Roll-Work)/2;
     public int Copies => Sections[0].Block.Repeats;
     public int Count => Sections.Sum(s=>s.Block.Count);
-    public double Height => BlockHeight + 10 + (Sections.Length>1 ? 5 * Sections.Length : 0);
+    public double Height => BlockHeight + 10;
     public string SourcePath {get;init;}="";
+    public bool English {get;init;}
     public double BlockWidth => Sections.Max(s=>s.Block.Grids.Max(s.Right));
     public double BlockHeight => Sections.Max(s=>s.End);
-    public string SizeText => string.Format(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"),
-        "{0:0.##} х {1:0.##}",BlockWidth,BlockHeight);
+    public string SizeText => string.Format(System.Globalization.CultureInfo.GetCultureInfo(English?"en-US":"ru-RU"),
+        English?"{0:0.##} x {1:0.##}":"{0:0.##} х {1:0.##}",BlockWidth,BlockHeight);
     public const int TitleLimit=32;
-    public const double LabelGap=2.5;
-    public string[] LabelLines()
+    public const double LabelGap=1.25;
+
+    public string LabelText()
     {
-        var main=$"«{SourcePath}» | {SizeText} мм. | {Count} шт. х {Copies} блок. = {(long)Count*Copies} шт. |";
-        if(LayerPrefix.Length>0)main+=$" Рулон {Roll:g} мм |";
-        if(Sections.Length==1)return [main];
-        return [main,..Sections.Reverse().Select(s=>$"{s.Job.Art.Title} | {s.Block.Count} шт. |")];
+        string mm=English?"mm":"мм";
+        string pieces=English?"pcs":"шт.";
+        string path=English?$"“{SourcePath}”":$"«{SourcePath}»";
+        var fields=new List<string>{path,$"{SizeText} {mm}{(English?"":".")}"};
+        if(Sections.Length==1)
+        {
+            string blocks=English?(Copies==1?"block":"blocks"):"блок.";
+            string times=English?"x":"х";
+            fields.Add($"{Count} {pieces} {times} {Copies} {blocks} = {(long)Count*Copies} {pieces}");
+        }
+        else
+            fields.AddRange(Sections.Reverse().Select(s=>$"{s.Job.Art.DisplayTitle(English)} {s.Block.Count} {pieces}"));
+        if(LayerPrefix.Length>0)fields.Add($"{(English?"Roll":"Рулон")} {Roll:g} {mm}");
+        return string.Join(" | ",fields)+" |";
     }
 
     // Keep block dimensions and counts when shortening the document name.
@@ -336,11 +355,11 @@ internal sealed record PagePlan(double Roll, double Work, double ContentHeight, 
         get
         {
             string stem=Path.GetFileNameWithoutExtension(SourcePath);
-            string block=$"{SizeText}_{Count}шт.x{Copies}";
+            string block=$"{SizeText}_{Count}{(English?"pcs":"шт.")}x{Copies}";
             if(block.Length>=TitleLimit-1)
                 block=block.Replace(" ","",StringComparison.Ordinal);
             if(block.Length>TitleLimit)
-                throw new InvalidOperationException("Размеры, тираж и повторы занимают больше 32 знаков в имени страницы.");
+                throw new LayoutMessageException("Размеры, тираж и повторы занимают больше 32 знаков в имени страницы.","The dimensions, quantity and repeats exceed the 32-character page name limit.");
             int keep=Math.Min(stem.Length,Math.Max(0,TitleLimit-block.Length-1));
             if(keep>0 && char.IsHighSurrogate(stem[keep-1]))keep--;
             string prefix=stem[..keep].TrimEnd();

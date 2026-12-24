@@ -156,6 +156,10 @@ internal static class CheckForm
         using var chooser=(Form)Activator.CreateInstance(TypeOf("MatchForm"),list)!;
         Simulate(chooser,f=>{
             var shell=(TableLayoutPanel)f.Controls[0];var table=(DataGridView)shell.GetControlFromPosition(0,1)!;
+            Check(f.Text=="Match artwork to cut contours" && table.Columns[0].HeaderText=="Preview" &&
+                table.Columns[3].HeaderText=="Assign to contour" &&
+                ((DataGridViewComboBoxCell)table.Rows[0].Cells[3]).Items[0]?.ToString()=="Skip object",
+                "Перевод сопоставления");
             table.Rows[0].Cells[3].Value="Второй";
             ((Button)shell.GetControlFromPosition(0,2)!.Controls[0]).PerformClick();
             Check(((int[])f.GetType().GetProperty("Assignments")!.GetValue(f)!)[0]==1,"Не выбран контур");
@@ -169,7 +173,7 @@ internal static class CheckForm
         using var contourTimer=new System.Windows.Forms.Timer{Interval=100};
         Exception? contourFailure=null;
         contourTimer.Tick+=(_,_)=>{
-            var dialog=Application.OpenForms.Cast<Form>().SingleOrDefault(x=>x.Text=="Цвета контуров резки");
+            var dialog=Application.OpenForms.Cast<Form>().SingleOrDefault(x=>x.Text=="Cut contour colors");
             if(dialog==null)return;
             contourTimer.Stop();
             try
@@ -188,6 +192,36 @@ internal static class CheckForm
         if(contourFailure!=null)throw contourFailure;
         Check(((HashSet<string>)load.Invoke(null,null)!).SetEquals(["CutContour","FlexCut","MARK"]),
             "Список цветов и выбор из выделения не сохранились");
+        void CheckDialog(string title,Action<Form> verify,Action show)
+        {
+            using var timer=new System.Windows.Forms.Timer{Interval=80};
+            Exception? failure=null;
+            bool seen=false;
+            timer.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text==title);
+                if(dialog==null)return;
+                timer.Stop();
+                seen=true;
+                try {verify(dialog);}
+                catch(Exception ex){failure=ex;}
+                finally {dialog.DialogResult=DialogResult.Cancel;}
+            };
+            timer.Start();
+            show();
+            if(failure!=null)throw failure;
+            Check(seen,"Окно не появилось");
+        }
+        var texts=BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public;
+        var report=TypeOf("Ui").GetMethod("ShowReport",texts)!;
+        CheckDialog("Layout complete",d=>{
+            Check(((Control)d.AcceptButton!).Text=="Done","Кнопка отчёта");
+            Check(d.Controls.OfType<TextBox>().Single().Text==@"C:\Расчёт\зазор.cdr","Путь не преобразуется при показе отчёта");
+        },()=>report.Invoke(null,[form,@"C:\Расчёт\зазор.cdr",true]));
+        var warning=lib.GetType("LocalizedDialog",true)!.GetMethod("Show",texts)!;
+        CheckDialog("Sticker layout",d=>{
+            var buttons=d.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Select(b=>b.Text);
+            Check(buttons.Order().SequenceEqual(new[]{"No","Yes"}),"Кнопки подтверждения");
+        },()=>warning.Invoke(null,[form,"Open contour settings?","Sticker layout",true,MessageBoxButtons.YesNo]));
         Console.WriteLine("Проверены форма, выбор видов, поворот, тираж, высота, отрицательный зазор, память, MaxBlock и сопоставление.");
     }
 }

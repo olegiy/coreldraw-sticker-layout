@@ -3,6 +3,8 @@ namespace StickerLayout;
 // Проверка расчёта и координат без открытия документов в CorelDRAW.
 internal static partial class Drawing
 {
+    private static void Check(bool success,string message) { if(!success)throw new Exception(message); }
+
     static Order TestOrder(int id,double w,double h,int? n,bool rotate=false)
     {
         var box=new Box(0,0,w,h);
@@ -85,7 +87,7 @@ internal static partial class Drawing
         var three=Enumerable.Range(1,3).Select(i=>TestOrder(i,100,25,141)).ToArray();
         var triple=TestPages(three,s with {GroupGap=10}).Single(p=>p.Remainder);
         Check(triple.Sections.Length==3 && triple.Count==30 && triple.Sections.Last().End==99,"Три остатка");
-        Check(triple.Height==124,"Высота трёх групп с подписями");
+        Check(triple.Height==109,"Высота трёх групп с подписями");
         var shortPage=TestPages([TestOrder(1,77.6933,51.24,12)],s).Single();
         Check(Near(shortPage.Height,61.24) && shortPage.ContentHeight==300,"Короткий блок с подписью");
         Check(TestPages(three,s with {GroupGap=140}).Count(p=>p.Remainder)==2,"Увеличенный зазор");
@@ -114,7 +116,18 @@ internal static partial class Drawing
         TestPages([sticker with {Quantity=1100}],s with {Widths=[1050,1270,1360,1520]});
         var example=TestPages([TestOrder(1,40.8,33.8,500)],s with {Widths=[1070],MaxHeight=338}).Single();
         Check(example.Name=="Ромашка_1020 х 338_250шт.x2","Полный заголовок");
-        Check(example.LabelLines().Single()==@"«D:\Заказы\Ромашка.cdr» | 1020 х 338 мм. | 250 шт. х 2 блок. = 500 шт. |","Текст подписи");
+        Check(example.LabelText()==@"«D:\Заказы\Ромашка.cdr» | 1020 х 338 мм. | 250 шт. х 2 блок. = 500 шт. |","Текст подписи");
+        var englishExample=TestPages([TestOrder(1,40.8,33.8,500)],
+            s with {Widths=[1070],MaxHeight=338,English=true}).Single();
+        Check(englishExample.LabelText()==@"“D:\Заказы\Ромашка.cdr” | 1020 x 338 mm | 250 pcs x 2 blocks = 500 pcs |"
+            && englishExample.Name.EndsWith("_1020 x 338_250pcsx2"),"Английские подписи");
+        var englishReport=string.Join("\n",Planner.Report([englishExample],[englishExample.Sections[0].Job]));
+        Check(englishReport.Contains("1070 mm · 1 block") && englishReport.Contains("total 500 pcs")
+            && !englishReport.Contains("всего"),"Английские итоги расчёта");
+        var combined=(triple with {English=true,LayerPrefix="Раскладка · "}).LabelText();
+        Check(!combined.Contains('=') && !combined.Contains('\n') && combined.Contains(" | Roll 1050 mm |")
+            && triple.Sections.All(a=>combined.Contains($"Design {a.Job.Art.Number} {a.Block.Count} pcs")),
+            "Одна строка и тираж по каждому виду");
         var medium=example with {SourcePath=@"D:\Заказы\Ромашка логотип.cdr"};
         Check(medium.Name.Length==32 && medium.Name.EndsWith("_1020 х 338_250шт.x2"),"Сокращение только имени файла");
         var sideFill=TestPages([TestOrder(1,38.0002,29.0001,100,true)],
@@ -153,8 +166,8 @@ internal static partial class Drawing
         var longNameWithEmoji=example with {SourcePath="12345678901😀файл.cdr"};
         Check(longNameWithEmoji.Name=="12345678901_1020 х 338_250шт.x2","Граница имени с парой UTF-16");
         var longer=example with {SourcePath=@"D:\Заказы\Ромашка логотип с очень длинным именем файла.cdr"};
-        Check(longer.Name.Length==32 && longer.Name.EndsWith("_1020 х 338_250шт.x2") && longer.LabelLines()[0].Contains(longer.SourcePath),"Обрезка имени");
-        Console.WriteLine(example.LabelLines()[0]);
+        Check(longer.Name.Length==32 && longer.Name.EndsWith("_1020 х 338_250шт.x2") && longer.LabelText().Contains(longer.SourcePath),"Обрезка имени");
+        Console.WriteLine(example.LabelText());
         Console.WriteLine("Проверены оба направления, высоты, тиражи, границы, зазоры, три режима, названия и подписи.");
     }
 }

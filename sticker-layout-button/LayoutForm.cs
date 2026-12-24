@@ -4,12 +4,23 @@ using System.Text.Json;
 namespace StickerLayout;
 
 internal sealed record Settings(decimal[] Widths, decimal MinHeight, decimal MaxHeight, decimal Gap,
-    bool Rotate, int Quantity, decimal Margin, int Mode=0, decimal GroupGap=12,bool CurrentPage=false,bool FillFirst=false,bool MaxFill=true);
+    bool Rotate, int Quantity, decimal Margin, int Mode=0, decimal GroupGap=12,bool CurrentPage=false,bool FillFirst=false,bool MaxFill=true,bool English=false);
 internal sealed record MatchChoice(Bitmap? Image,string Text,string Reason,string[] Options);
 
 internal static class Ui
 {
     internal static readonly Color Ink=Color.FromArgb(29,48,70), Blue=Color.FromArgb(0,98,142);
+    internal static bool? SessionEnglish;
+    internal static bool English => SessionEnglish ?? LayoutForm.ReadSavedEnglish();
+    internal static string T(string russian,string english) => English ? english : russian;
+    internal static string DialogTitle => T("Раскладка наклеек","Sticker layout");
+
+    internal static string ErrorMessage(Exception error,string englishFallback)
+    {
+        if(!English || error is LayoutMessageException)return error.Message;
+        return $"{englishFallback} (0x{error.HResult:X8})";
+    }
+
     public static Label Caption(string text,bool bold=false) => new() {Text=text,AutoSize=true,UseMnemonic=false,
         ForeColor=Ink,Font=new Font("Segoe UI",bold?10:9.5f,bold?FontStyle.Bold:FontStyle.Regular),Margin=new Padding(3,6,6,4)};
     public static FlowLayoutPanel Flow(params Control[] controls)
@@ -31,13 +42,13 @@ internal static class Ui
         ReadOnly=true,FillWeight=104,DefaultCellStyle=new DataGridViewCellStyle{NullValue=null,Padding=new Padding(4)}};
     public static Button ActionButton(string text)=>new(){Text=text,AutoSize=true,BackColor=Blue,ForeColor=Color.White,
         FlatStyle=FlatStyle.Flat,Padding=new Padding(13,5,13,5),Cursor=Cursors.Hand};
-    public static void ShowReport(IWin32Window owner,string text)
+    public static void ShowReport(IWin32Window owner,string text,bool english=false)
     {
-        using var form=new Form{Text="Раскладка готова",StartPosition=FormStartPosition.CenterParent,
+        using var form=new Form{Text=english?"Layout complete":"Раскладка готова",StartPosition=FormStartPosition.CenterParent,
             Font=new Font("Segoe UI",10),ClientSize=new Size(740,Math.Clamp(100+text.Split('\n').Length*23,290,650)),MinimizeBox=false};
         var report=new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
             Dock=DockStyle.Fill,BackColor=Color.White,Text=text.ReplaceLineEndings(),BorderStyle=BorderStyle.None,ForeColor=Ink};
-        var close=ActionButton("Готово");close.DialogResult=DialogResult.OK;
+        var close=ActionButton(english?"Done":"Готово");close.DialogResult=DialogResult.OK;
         var line=Flow(close);line.Dock=DockStyle.Bottom;line.FlowDirection=FlowDirection.RightToLeft;
         form.Padding=new Padding(16);form.Controls.Add(report);form.Controls.Add(line);
         form.AcceptButton=close;form.CancelButton=close;
@@ -63,32 +74,37 @@ internal static class Ui
     }
 }
 
+internal sealed class LayoutMessageException(string russian,string english) : InvalidOperationException(Ui.T(russian,english));
+
 internal sealed class MatchForm : Form
 {
     public int[] Assignments {get; private set;}=[];
     public MatchForm(List<MatchChoice> matches)
     {
-        var body=Ui.Shell(this,"Сопоставление графики и контуров",940,510);
-        body.Controls.Add(Ui.Caption("Выберите контур для каждого объекта. Допуск наружу — 10 мм. Можно пропустить лишнюю графику.",true),0,0);
+        bool english=Ui.English;
+        string T(string ru,string en)=>english?en:ru;
+        var body=Ui.Shell(this,T("Сопоставление графики и контуров","Match artwork to cut contours"),940,510);
+        body.Controls.Add(Ui.Caption(T("Выберите контур для каждого объекта. Допуск наружу — 10 мм. Можно пропустить лишнюю графику.","Select a cut contour for each object. Up to 10 mm of overhang is allowed. Unneeded artwork can be skipped."),true),0,0);
         var table=Ui.Table();
-        table.Columns.Add(Ui.IconColumn());
-        table.Columns.Add(new DataGridViewTextBoxColumn{HeaderText="Графика",ReadOnly=true,FillWeight=180});
-        table.Columns.Add(new DataGridViewTextBoxColumn{HeaderText="Причина",ReadOnly=true,FillWeight=150});
-        table.Columns.Add(new DataGridViewComboBoxColumn{HeaderText="К какому контуру отнести",FillWeight=280});
+        var sample=Ui.IconColumn();sample.HeaderText=T("Образец","Preview");
+        table.Columns.Add(sample);
+        table.Columns.Add(new DataGridViewTextBoxColumn{HeaderText=T("Графика","Artwork"),ReadOnly=true,FillWeight=180});
+        table.Columns.Add(new DataGridViewTextBoxColumn{HeaderText=T("Причина","Reason"),ReadOnly=true,FillWeight=150});
+        table.Columns.Add(new DataGridViewComboBoxColumn{HeaderText=T("К какому контуру отнести","Assign to contour"),FillWeight=280});
         foreach(DataGridViewColumn c in table.Columns)c.SortMode=DataGridViewColumnSortMode.NotSortable;
         foreach(var m in matches)
         {
             var row=table.Rows[table.Rows.Add(m.Image!,m.Text,m.Reason,null!)];
             var pick=(DataGridViewComboBoxCell)row.Cells[3];
-            pick.Items.Add("Пропустить объект");
+            pick.Items.Add(T("Пропустить объект","Skip object"));
             pick.Items.AddRange(m.Options);
         }
         body.Controls.Add(table,0,1);
-        var ok=Ui.ActionButton("Продолжить");var cancel=Ui.Cancel();
+        var ok=Ui.ActionButton(T("Продолжить","Continue"));var cancel=Ui.Cancel();cancel.Text=T("Отмена","Cancel");
         ok.Click+=(_,_)=>{
             table.EndEdit();
             var cells=table.Rows.Cast<DataGridViewRow>().Select(r=>(DataGridViewComboBoxCell)r.Cells[3]).ToArray();
-            if(cells.Any(c=>c.Value==null)){MessageBox.Show(this,"Выберите контур или пропуск в каждой строке.");return;}
+            if(cells.Any(c=>c.Value==null)){LocalizedDialog.Show(this,T("Выберите контур или пропуск в каждой строке.","Choose a contour or select Skip object in each row."),Text,english);return;}
             Assignments=cells.Select(c=>c.Items.IndexOf(c.Value)-1).ToArray();
             DialogResult=DialogResult.OK;
         };
@@ -129,6 +145,11 @@ internal sealed class LayoutForm : Form
 
     internal static string DebugPath => Path.ChangeExtension(PrefPath, ".debug");
     internal static string LanguagePath => Path.ChangeExtension(PrefPath, ".language");
+    internal static bool ReadSavedEnglish()
+    {
+        try { return File.Exists(LanguagePath) && File.ReadAllText(LanguagePath).Trim()=="en"; }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private sealed record WindowSize(int Width,int Height,int Dpi,bool Maximized);
     private static string WindowPath => Path.ChangeExtension(PrefPath,".window.json");
@@ -162,8 +183,7 @@ internal sealed class LayoutForm : Form
         { System.Diagnostics.Trace.WriteLine(ex.Message); }
     }
 
-    private string ArtTitle(Artwork art) => art.Name == $"Вид {art.Number}"
-        ? T(art.Title, $"Design {art.Number}") : art.Title;
+    private string ArtTitle(Artwork art) => art.DisplayTitle(english);
 
     private record RowState(int? Count,bool Rotate,bool Enabled,int? SourceCount=null,string? Document=null);
     private record Prefs(decimal[] Sizes,bool[] Selected,string Extra,Settings Last,Dictionary<string,RowState>? Rows=null);
@@ -175,8 +195,7 @@ internal sealed class LayoutForm : Form
     public LayoutForm(string document,Artwork[] source,string notice,Action<Artwork>? highlight)
     {
         arts=source;
-        try { english = File.Exists(LanguagePath) && File.ReadAllText(LanguagePath) == "en"; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        english=ReadSavedEnglish();
 
         documentKey=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(document)));
         Disposed+=(_,_)=>hints.Dispose();
@@ -407,7 +426,7 @@ internal sealed class LayoutForm : Form
         grid.CellClick+=(_,e)=>{
             if(e.RowIndex<0 || e.ColumnIndex is not (1 or 2) || highlight==null)return;
             try {SelectionChanged=true;highlight(arts[e.RowIndex]);error.Text="";}
-            catch(Exception exc){error.Text=T("Не удалось выделить объект. ","Could not select the object. ")+exc.Message;}
+            catch(Exception exc){error.Text=Ui.ErrorMessage(exc,"Could not select the object in CorelDRAW.");}
         };
         bool syncing=false;
         void SyncRotate()
@@ -480,6 +499,7 @@ internal sealed class LayoutForm : Form
         language.SelectedIndexChanged+=(_,_)=>{
             grid.EndEdit();
             english=language.SelectedIndex==1;
+            Ui.SessionEnglish=english;
             error.Text="";
             foreach(var update in translate)update();
             try
@@ -534,7 +554,7 @@ internal sealed class LayoutForm : Form
         if(orders.Count==0){error.Text=T("Выберите хотя бы один вид для раскладки.","Select at least one design.");return;}
         Orders=orders.ToArray();
         Settings=new Settings(widths.Distinct().Order().ToArray(),minHeight.Value,maxHeight.Value,gap.Value,
-            rotation.CheckState==CheckState.Checked,arts.Length==1 ? orders[0].Quantity??0 : 0,margin.Value,mode.SelectedIndex,groupGap.Value,destination.SelectedIndex==1,fillFirst.Checked,maxFill.Checked);
+            rotation.CheckState==CheckState.Checked,arts.Length==1 ? orders[0].Quantity??0 : 0,margin.Value,mode.SelectedIndex,groupGap.Value,destination.SelectedIndex==1,fillFirst.Checked,maxFill.Checked,english);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PrefPath)!);
@@ -544,7 +564,7 @@ internal sealed class LayoutForm : Form
             File.Move(tmp,PrefPath,true);
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
-        {MessageBox.Show(this,T("Настройки не сохранены. Раскладка продолжится.","Settings could not be saved. Layout will continue."),Text);}
+        {LocalizedDialog.Show(this,T("Настройки не сохранены. Раскладка продолжится.","Settings could not be saved. Layout will continue."),Text,english);}
         DialogResult=DialogResult.OK;
     }
     private bool PasteCounts(string raw,int start)

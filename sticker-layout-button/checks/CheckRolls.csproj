@@ -10,7 +10,7 @@
     <CorelInterop Condition="'$(CorelInterop)' == ''">$(LocalAppData)\OpenBot\CorelStickerLayout\VGCore.Interop.dll</CorelInterop>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="CheckRolls.cs;../Planner.cs;../Drawing.cs;../Recognition.cs;../LayoutForm.cs;../LayoutWatch.cs;../ContourSettings.cs" />
+    <Compile Include="CheckRolls.cs;../Planner.cs;../Drawing.cs;../Recognition.cs;../LayoutForm.cs;../LayoutWatch.cs;../ContourSettings.cs;../LocalizedDialog.cs" />
     <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))"><HintPath>$(CorelInterop)</HintPath></Reference>
     <None Include="../../coreldraw-roll-sticker-layout/scripts/plan_single_sticker.py" Link="plan_single_sticker.py" CopyToOutputDirectory="Always" />
   </ItemGroup>

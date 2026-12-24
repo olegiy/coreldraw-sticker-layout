@@ -53,7 +53,7 @@ internal static class ProgressFeed
     internal static void Check()
     {
         if(Stop?.WaitOne(0)==true)
-            throw new InvalidOperationException("Раскладка остановлена по запросу. Проверьте незавершённые блоки. Для отмены раскладки используйте Ctrl+Z в CorelDRAW.");
+            throw new LayoutMessageException("Раскладка остановлена по запросу. Проверьте незавершённые блоки. Для отмены раскладки используйте Ctrl+Z в CorelDRAW.","The layout was stopped. Check for incomplete blocks. Press Ctrl+Z in CorelDRAW to undo the layout.");
     }
 }
 
@@ -104,8 +104,7 @@ internal sealed class LayoutWatch : Form
 
     private LayoutWatch()
     {
-        try { english=System.IO.File.ReadAllText(LayoutForm.LanguagePath)=="en"; }
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
+        english=LayoutForm.ReadSavedEnglish();
         Text=T("Раскладка наклеек","Sticker layout");
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -237,8 +236,7 @@ internal sealed class LayoutWatch : Form
                         "Recognition is not responding. End the layout process? The selection may change.")
                     : T("Принудительный выход может оставить незавершённую группу команд. Завершить процесс раскладки?",
                         "Force quitting may leave an unfinished undo group. End the layout process?");
-                if(MessageBox.Show(this,prompt,Text,
-                    MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes &&
+                if(LocalizedDialog.Show(this,prompt,Text,english,MessageBoxButtons.YesNo)==DialogResult.Yes &&
                 ReferenceEquals(before,Volatile.Read(ref current)) && CanForce(before) && !worker.HasExited)
             {
                     Log("Принудительная остановка подтверждена");

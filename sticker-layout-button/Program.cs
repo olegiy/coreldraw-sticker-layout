@@ -7,13 +7,24 @@ namespace StickerLayout;
 
 internal static class Program
 {
+    internal static string FormatReport(string path,PagePlan[] plans,Order[] orders,TimeSpan inspection,
+        TimeSpan calculation,TimeSpan placement,bool english)
+    {
+        string header=english?$"Document “{path}”. Save your changes in CorelDRAW."
+            :$"Документ «{path}». Сохраните изменения в CorelDRAW.";
+        string timing=english
+            ?FormattableString.Invariant($"Source check {inspection.TotalSeconds:F2} s. Planning {calculation.TotalSeconds:F2} s. Placement and verification {placement.TotalSeconds:F2} s.")
+            :$"Проверка исходника {inspection.TotalSeconds:F2} с. Расчёт {calculation.TotalSeconds:F2} с. Размещение и проверка {placement.TotalSeconds:F2} с.";
+        return header+"\n\n"+string.Join("\n",Planner.Report(plans,orders))+"\n\n"+timing;
+    }
+
     private static int CorelVersion()
     {
         string path=Path.Combine(AppContext.BaseDirectory,"corel-version.txt");
         if(!File.Exists(path))return 27;
         if(int.TryParse(File.ReadAllText(path),out int version) && version is >=25 and <=27)
             return version;
-        throw new InvalidDataException("Версия CorelDRAW в настройках установки не поддерживается.");
+        throw new LayoutMessageException("Версия CorelDRAW в настройках установки не поддерживается.","The installed CorelDRAW version specified in the settings is not supported.");
     }
 
     [STAThread]
@@ -87,7 +98,7 @@ internal static class Program
             mutex=new Mutex(false,$@"Local\CorelDrawMcp_v{version}");
             if (!test && !inspect && (args.Length != 2 || args[0] != "--window" || !int.TryParse(args[1], out _)))
             {
-                throw new InvalidOperationException("Запустите команду из CorelDRAW.");
+                throw new LayoutMessageException("Запустите команду из CorelDRAW.","Run the command from CorelDRAW.");
             }
             if (!test && !inspect)
             {
@@ -98,8 +109,8 @@ internal static class Program
                 if (!ownsWindow)
                 {
                     ProgressFeed.Send("pause");
-                    MessageBox.Show(new Owner(handle),"Окно раскладки уже открыто или предыдущий запуск ещё завершается.",
-                        "Раскладка наклеек",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    LocalizedDialog.Show(new Owner(handle),Ui.T("Окно раскладки уже открыто или предыдущий запуск ещё завершается.",
+                        "The layout window is already open or the previous run is still closing."),Ui.DialogTitle,Ui.English);
                     return 0;
                 }
             }
@@ -111,7 +122,7 @@ internal static class Program
             if (inspect)
                 return Locked(mutex, () =>
                 {
-                    var doc = app.ActiveDocument ?? throw new InvalidOperationException("Откройте исходный CDR.");
+                    var doc = app.ActiveDocument ?? throw new LayoutMessageException("Откройте исходный CDR.","Open the source CDR document.");
                     Drawing.InspectRecognition(app, doc);
                     var scan = Drawing.Scan(app, doc, new Owner(app.AppWindow.Handle), true);
                     foreach (var art in scan.Arts)
@@ -122,7 +133,7 @@ internal static class Program
                     return 0;
                 });
             if(!test && int.Parse(args[1],CultureInfo.InvariantCulture)!=app.AppWindow.Handle)
-                throw new InvalidOperationException("Этот макрос установлен для другой версии или окна CorelDRAW. Запустите кнопку в выбранной при установке версии.");
+                throw new LayoutMessageException("Этот макрос установлен для другой версии или окна CorelDRAW. Запустите кнопку в выбранной при установке версии.","This macro belongs to a different CorelDRAW version or window. Run it in the version selected during installation.");
             var owner = new Owner(app.AppWindow.Handle);
             var original = Locked(mutex, () =>
             {
@@ -180,9 +191,9 @@ internal static class Program
                 }
                 if (owner.Handle != int.Parse(args[1], CultureInfo.InvariantCulture))
                 {
-                    throw new InvalidOperationException("Окно CorelDRAW изменилось. Запустите кнопку снова.");
+                    throw new LayoutMessageException("Окно CorelDRAW изменилось. Запустите кнопку снова.","The CorelDRAW window changed. Run the command again.");
                 }
-                return app.ActiveDocument ?? throw new InvalidOperationException("Откройте исходный CDR.");
+                return app.ActiveDocument ?? throw new LayoutMessageException("Откройте исходный CDR.","Open the source CDR document.");
             });
             var inspection = Stopwatch.StartNew();
             stage = "чтение исходника";
@@ -194,7 +205,7 @@ internal static class Program
                 return ContourSettings.Edit(parent, () => Locked(mutex, () =>
                 {
                     if(!ReferenceEquals(app.ActiveDocument,original) || original.ActivePage.Index!=pageIn)
-                        throw new InvalidOperationException("Активная страница изменилась.");
+                        throw new LayoutMessageException("Активная страница изменилась.","The active page changed.");
                     return Drawing.SelectedContourColors(app);
                 }));
             }
@@ -217,8 +228,9 @@ internal static class Program
                 try { scan=ReadSource(); break; }
                 catch(InvalidOperationException ex) when (!test && ProgressFeed.Stop?.WaitOne(0)!=true)
                 {
-                    if(MessageBox.Show(owner,ex.Message+"\n\nОткрыть настройки цветов контуров резки?",
-                        "Раскладка наклеек",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes ||
+                    if(LocalizedDialog.Show(owner,Ui.ErrorMessage(ex,"Could not read the artwork in CorelDRAW.")+"\n\n"+
+                        Ui.T("Открыть настройки цветов контуров резки?","Open the cut contour color settings?"),
+                        Ui.DialogTitle,Ui.English,MessageBoxButtons.YesNo)!=DialogResult.Yes ||
                         !EditContourSettings(owner)) return 0;
                 }
             }
@@ -324,7 +336,7 @@ internal static class Program
                     Drawing.DocumentName(active)!=pathIn ||
                     active.ActivePage.Index != pageIn || active.Pages.Count != before || !ReferenceEquals(active,original))
                 {
-                    throw new InvalidOperationException("Активный документ изменился. Запустите раскладку снова.");
+                    throw new LayoutMessageException("Активный документ изменился. Запустите раскладку снова.","The active document changed. Start the layout again.");
                 }
                 if (scratch || testCase=="undoLayers")
                     undoBaseline = UndoSnapshot(original);
@@ -348,17 +360,13 @@ internal static class Program
                     }
                     catch (System.Runtime.InteropServices.COMException) when (!test)
                     {
-                        viewWarning = "CorelDRAW не смог подогнать масштаб страниц. Раскладка готова.";
+                        viewWarning = Ui.T("CorelDRAW не смог подогнать масштаб страниц. Раскладка готова.","The layout is complete. CorelDRAW could not fit the pages in the window.");
                     }
                 });
             });
             RecordProgress("раскладка проверена, группа команд закрыта");
             ProgressFeed.Send("ready");
-            string report = $"Документ «{path}». Сохраните изменения в CorelDRAW.\n\n" +
-                string.Join("\n", Planner.Report(plans, orders)) +
-                $"\n\nПроверка исходника {inspection.Elapsed.TotalSeconds:F2} с. " +
-                $"Расчёт {calculation.TotalSeconds:F2} с. " +
-                $"Размещение и проверка {(clock.Elapsed-calculation).TotalSeconds:F2} с.";
+            string report = FormatReport(path,plans,orders,inspection.Elapsed,calculation,clock.Elapsed-calculation,settings.English);
             if (test)
             {
                 Locked(mutex, () =>
@@ -400,7 +408,7 @@ internal static class Program
                 return 0;
             }
             ProgressFeed.Send("pause");
-            Ui.ShowReport(owner, viewWarning is null ? report : $"{report}\n\n{viewWarning}");
+            Ui.ShowReport(owner, viewWarning is null ? report : $"{report}\n\n{viewWarning}",settings.English);
             return 0;
         }
         catch (OperationCanceledException) when (!test) { return 0; }
@@ -413,7 +421,11 @@ internal static class Program
                   "Закройте открытые диалоги CorelDRAW и дождитесь завершения других команд. " +
                   (source == null ? "Выберите исходный CDR." : $"Вернитесь к исходнику «{source}».") +
                   " Перед повторным запуском проверьте добавленные страницы. Если они неполные, отмените раскладку в CorelDRAW."
-                : error.Message;
+                : Ui.ErrorMessage(error,"Sticker Layout could not finish. Details are in last-error.log.");
+            if(busy && Ui.English)
+                message="CorelDRAW did not accept the command. Close any open CorelDRAW dialogs and wait for other commands to finish. "+
+                    (source==null?"Select the source CDR.":$"Return to the source document “{source}”.")+
+                    " Before trying again, check the pages that were added. If they are incomplete, undo the layout in CorelDRAW.";
             try
             {
                 File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "last-error.log"),
@@ -421,7 +433,7 @@ internal static class Program
             }
             catch { /* Сбой записи журнала не должен скрывать исходную ошибку. */ }
             if (test || inspect) Console.Error.WriteLine(error);
-            else MessageBox.Show(message, "Раскладка наклеек", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else LocalizedDialog.Show(null!,message,Ui.DialogTitle,Ui.English);
             return 1;
         }
         finally
@@ -500,11 +512,11 @@ internal static class Program
         catch(AbandonedMutexException)
         {
             mutex.ReleaseMutex();
-            throw new InvalidOperationException("Предыдущая операция прервалась. Проверьте документ перед повторным запуском.");
+            throw new LayoutMessageException("Предыдущая операция прервалась. Проверьте документ перед повторным запуском.","The previous operation was interrupted. Check the document before trying again.");
         }
         if (!acquired)
         {
-            throw new InvalidOperationException("CorelDRAW занят другой автоматизацией. Повторите запуск после её завершения.");
+            throw new LayoutMessageException("CorelDRAW занят другой автоматизацией. Повторите запуск после её завершения.","CorelDRAW is busy with another automation task. Try again once it has finished.");
         }
         try { return work(); }
         finally { mutex.ReleaseMutex(); }

@@ -17,7 +17,7 @@ internal static class ContourSettings
 
     internal static bool Edit(IWin32Window owner, Func<string[]> selectedColors)
     {
-        bool english = owner is LayoutForm form && form.Text=="Lay Out Stickers";
+        bool english = Ui.English;
         string T(string ru,string en) => english ? en : ru;
         using var dialog = new Form
         {
@@ -56,7 +56,7 @@ internal static class ContourSettings
                 input.Text=string.Join(", ",colors);
             }
             catch(Exception ex) when(ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
-            { note.Text=ex.Message; }
+            { note.Text=Ui.ErrorMessage(ex,"Could not read the selected contour in CorelDRAW."); }
         };
         bool changed=false;
         save.Click+=(_,_)=>{

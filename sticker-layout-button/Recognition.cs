@@ -45,7 +45,9 @@ internal sealed class Artwork
     public string Key = "";
     public List<int> Selection = [];
     public int Instances = 1;
-    public string Title => Name==$"Вид {Number}"?Name:$"№{Number} {Name}";
+    public string Title => DisplayTitle(false);
+    public string DisplayTitle(bool english) => Name==$"Вид {Number}" ? (english ? $"Design {Number}" : Name)
+        : english ? $"#{Number} {Name}" : $"№{Number} {Name}";
 }
 internal sealed record ScanResult(Artwork[] Arts, string Notice, Func<bool> Restore);
 
@@ -57,7 +59,7 @@ internal static partial class Drawing
     private static Shape[] All(ShapeRange values) => Enumerable.Range(1, values.Count).Select(index => values[index]).ToArray();
     private static bool Near(double a, double b) => Math.Abs(a-b)<=0.006;
     public static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);
-    private static void Check(bool success, string reason) { if(!success) throw new InvalidOperationException(reason); }
+    private static void Check(bool success,string russian,string english) { if(!success)throw new LayoutMessageException(russian,english); }
     private sealed record Item(Shape Shape, int Id, string Layer, Box Box, Shape[] Cuts, int? Label);
     private sealed class Candidate(Item root,int number,Box outline)
     {
@@ -69,7 +71,9 @@ internal static partial class Drawing
         public List<int> Labels = [];
         public bool Unclear;
         public string Name = string.IsNullOrWhiteSpace(root.Shape.Name) ? $"Вид {number}" : root.Shape.Name.Trim();
-        public string Description => $"№{Number} · {Name} · {Outline.W:0.##} × {Outline.H:0.##} мм";
+        public string Description => Ui.T(
+            $"№{Number} · {Name} · {Outline.W:0.##} × {Outline.H:0.##} мм",
+            $"#{Number} · {(Name==$"Вид {Number}"?$"Design {Number}":Name)} · {Outline.W:0.##} × {Outline.H:0.##} mm");
     }
 
     private static bool CutLayer(string name) => Regex.IsMatch(name.Trim(),@"^(cut[ _-]?(contour|data|line)?|рез(ка)?|контур(ы)? рез(а|ки))$",RegexOptions.IgnoreCase);
@@ -117,7 +121,7 @@ internal static partial class Drawing
     }
     internal static bool SelectSource(Corel.Interop.VGCore.Application app,Document doc,int page,Artwork art)
     {
-        Check(ReferenceEquals(app.ActiveDocument,doc) && doc.ActivePage.Index==page,"Активная страница изменилась.");
+        Check(ReferenceEquals(app.ActiveDocument,doc) && doc.ActivePage.Index==page,"Активная страница изменилась.","The active page changed.");
         var ids=art.Selection.ToHashSet();
         Range(app,All(doc.ActivePage.Shapes).Where(s=>ids.Contains(s.StaticID))).CreateSelection();
         return true;
@@ -341,7 +345,7 @@ internal static partial class Drawing
         TraceScan($"Выделено {selected.Length} · проверка слоёв");
         var selectedIds=selected.Select(s=>s.StaticID).ToHashSet();
         Check(selected.Length>0 || !Layers(page,NotesName).Any(l=>l.Shapes.Count>0 && !l.Printable),
-            "Это страница готовой раскладки. Перейдите к исходным образцам или выделите нужные наклейки целиком.");
+            "Это страница готовой раскладки. Перейдите к исходным образцам или выделите нужные наклейки целиком.","This page contains a finished layout. Go to the source samples or select the complete stickers you want to use.");
         var scale=app.ConvertUnits(1,doc.Unit,cdrUnit.cdrMillimeter);
         var all=new List<Item>();
         var otherSamples=new List<Box>();
@@ -388,7 +392,7 @@ internal static partial class Drawing
             var outer=ordered[0];
             var outline=Polygons(outer,scale);
             Check(IsClosed(outer) && ordered.Skip(1).All(hole=>InsideCut(outer,outline,hole,scale)),
-                "В группе несколько самостоятельных контуров. Разделите группу по наклейкам, сохранив внутренние вырезы.");
+                "В группе несколько самостоятельных контуров. Разделите группу по наклейкам, сохранив внутренние вырезы.","The group contains multiple separate cut contours. Split it into individual stickers and keep their internal cutouts.");
             ordered.CopyTo(root.Cuts,0);
         }
         TraceScan("Проверка отверстий завершена · сопоставление графики");
@@ -438,9 +442,9 @@ internal static partial class Drawing
                     if(test) Console.WriteLine(ex.Message);
                 }
             }
-            issues.Add((item,near,near.Length>1?"Несколько контуров":"Проверьте вылет и форму"));
+            issues.Add((item,near,near.Length>1?Ui.T("Несколько контуров","Multiple contours"):Ui.T("Проверьте вылет и форму","Check the overhang and shape")));
         }
-        Check(candidates.Count>0,"Не найдены видимые образцы. Выделите наклейку или группу на печатаемом слое.");
+        Check(candidates.Count>0,"Не найдены видимые образцы. Выделите наклейку или группу на печатаемом слое.","No visible samples were found. Select a sticker or a group on a printable layer.");
         bool Restore()
         {
             if(!ReferenceEquals(app.ActiveDocument,doc)||doc.ActivePage.Index!=page.Index)return false;
@@ -460,7 +464,7 @@ internal static partial class Drawing
                     foreach(var issue in issues)
                     {
                         var image=Thumbnail(doc,Range(app,[issue.Art.Shape]),issue.Art.Box).Picture;
-                        choices.Add(new MatchChoice(image,$"{issue.Art.Layer} · {issue.Art.Box.W:0.##} × {issue.Art.Box.H:0.##} мм",
+                        choices.Add(new MatchChoice(image,$"{issue.Art.Layer} · {issue.Art.Box.W:0.##} × {issue.Art.Box.H:0.##} {Ui.T("мм","mm")}",
                             issue.Reason,issue.Options.Select(o=>o.Description).ToArray()));
                     }
                     Restore();

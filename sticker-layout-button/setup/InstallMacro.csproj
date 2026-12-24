@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="bundle/**/*.cs" />
     <Reference Include="$([System.IO.Path]::GetFileNameWithoutExtension($(CorelInterop)))">
       <HintPath>$(CorelInterop)</HintPath>
     </Reference>
