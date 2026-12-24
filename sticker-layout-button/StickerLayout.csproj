@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="setup/**/*.cs" />
+    <Compile Remove="checks/**/*.cs" />
+    <Reference Include="VGCore.Interop">
+      <HintPath>$(CorelInterop)</HintPath>
+    </Reference>
+    <None Include="../coreldraw-roll-sticker-layout/scripts/plan_single_sticker.py"
+          Link="plan_single_sticker.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
