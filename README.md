@@ -4,7 +4,9 @@
 
 Макрос для CorelDRAW 2026 на Windows x64 собирает наклейки в блоки для рулонной печати и контурной резки. Выберите несколько ширин рулона, чтобы сравнить варианты одного заказа. Расчёт выполняется локально.
 
-**Совместимость** — CorelDRAW 2026 x64 с VBA проверен. CorelDRAW 2024 и 2025 x64 с VBA пока экспериментальные. [Скачать установщик](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest).
+**Совместимость** — CorelDRAW 2026 x64 с VBA проверен. CorelDRAW 2024 и 2025 x64 с VBA пока экспериментальные. [Скачать установщик](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest/download/StickerLayout_Setup.exe) · [SHA-256](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest/download/StickerLayout_Setup.exe.sha256).
+
+В версии 1.2.1 можно включать свою ширину отдельным переключателем. Щелчок по строке выделяет и приближает исходник в CorelDRAW.
 
 ## Как подготовить заказ
 

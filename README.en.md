@@ -4,7 +4,9 @@
 
 A Windows x64 macro for CorelDRAW 2026 that arranges stickers into blocks for roll printing and contour cutting. Select several roll widths to compare layouts for the same order. Calculations run locally.
 
-**Compatibility** — CorelDRAW 2026 x64 with VBA has been tested. CorelDRAW 2024 and 2025 x64 with VBA are experimental. [Download the installer](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest).
+**Compatibility** — CorelDRAW 2026 x64 with VBA has been tested. CorelDRAW 2024 and 2025 x64 with VBA are experimental. [Download the installer](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest/download/StickerLayout_Setup.exe) · [SHA-256](https://github.com/olegiy/coreldraw-sticker-layout/releases/latest/download/StickerLayout_Setup.exe.sha256).
+
+Version 1.2.1 adds a custom roll width switch. Clicking a row selects and zooms to the source artwork in CorelDRAW.
 
 ## Prepare a job
 
