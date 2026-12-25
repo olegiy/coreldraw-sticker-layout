@@ -44,46 +44,29 @@ internal static class Ui
     public static Button ActionButton(string text)=>new(){Text=text,AutoSize=true,BackColor=Blue,ForeColor=Color.White,
         FlatStyle=FlatStyle.Flat,Padding=new Padding(13,5,13,5),Cursor=Cursors.Hand};
 
-    internal enum Glyph { Switch, Sliders, Layout, Close }
+    internal enum Glyph { Roll, Margins, MinHeight, MaxHeight, Gap, DesignSpacing, Sliders, Layout, Close }
 
     internal static void AddIcon(ButtonBase button,Glyph glyph)
     {
-        int iconWidth=glyph==Glyph.Switch?24:16;
+        const int iconWidth=24;
         Bitmap? image=null;
         void Update()
         {
-            var next=new Bitmap(button.LogicalToDeviceUnits(iconWidth),button.LogicalToDeviceUnits(16));
+            var next=new Bitmap(button.LogicalToDeviceUnits(iconWidth),button.LogicalToDeviceUnits(24));
             using var g=Graphics.FromImage(next);
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            g.ScaleTransform((float)next.Width/iconWidth,next.Height/16f);
+            g.ScaleTransform((float)next.Width/iconWidth,next.Height/24f);
             Color color=button.Enabled?button.ForeColor:SystemColors.GrayText;
-            using var pen=new Pen(color,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-            switch(glyph)
+            bool on=button is CheckBox { Checked:true };
+            if(glyph==Glyph.Roll)
             {
-                case Glyph.Switch:
-                    bool on=((CheckBox)button).Checked;
-                    using(var track=new Pen(on?Blue:Color.FromArgb(110,126,143),12)
-                        {StartCap=LineCap.Round,EndCap=LineCap.Round})
-                        g.DrawLine(track,7,8,17,8);
-                    g.FillEllipse(Brushes.White,on?13:3,4,8,8);
-                    break;
-                case Glyph.Sliders:
-                    g.DrawLine(pen,2,4,5,4);
-                    g.DrawLine(pen,9,4,14,4);
-                    g.DrawEllipse(pen,5,2,4,4);
-                    g.DrawLine(pen,2,12,8,12);
-                    g.DrawLine(pen,12,12,14,12);
-                    g.DrawEllipse(pen,8,10,4,4);
-                    break;
-                case Glyph.Layout:
-                    g.DrawRectangle(pen,2,2,12,12);
-                    g.DrawLine(pen,8,2,8,14);
-                    g.DrawLine(pen,8,8,14,8);
-                    break;
-                case Glyph.Close:
-                    g.DrawLine(pen,4,4,12,12);
-                    g.DrawLine(pen,12,4,4,12);
-                    break;
+                DrawBadge(g,glyph,on);
+            }
+            else
+            {
+                g.TranslateTransform(3,3);
+                g.ScaleTransform(18f/16,18f/16);
+                DrawGlyph(g,glyph,color);
             }
             button.Image=next;
             image?.Dispose();
@@ -93,10 +76,116 @@ internal static class Ui
         button.HandleCreated+=(_,_)=>Update();
         button.DpiChangedAfterParent+=(_,_)=>Update();
         button.EnabledChanged+=(_,_)=>Update();
-        if(glyph==Glyph.Switch && button is CheckBox toggle)
+        if(button is CheckBox toggle)
             toggle.CheckedChanged+=(_,_)=>Update();
         button.Disposed+=(_,_)=>image?.Dispose();
         Update();
+    }
+
+    internal static CheckBox IconToggle()=>new()
+    {
+        Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,AutoSize=false,Size=new Size(30,29),
+        FlatAppearance={BorderSize=0,CheckedBackColor=Color.FromArgb(231,241,247),
+            MouseOverBackColor=Color.FromArgb(231,241,247)},Cursor=Cursors.Hand
+    };
+
+    internal static Control FieldIcon(Glyph glyph)=>new FieldBadge(glyph);
+
+    private sealed class FieldBadge : Control
+    {
+        private readonly Glyph glyph;
+
+        internal FieldBadge(Glyph glyph)
+        {
+            this.glyph=glyph;
+            Size=new Size(30,29);
+            TabStop=false;
+            SetStyle(ControlStyles.Selectable,false);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g=e.Graphics;
+            var state=g.Save();
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            float scale=Math.Min(Width/30f,Height/29f);
+            g.TranslateTransform((Width-24*scale)/2,(Height-24*scale)/2);
+            g.ScaleTransform(scale,scale);
+            DrawBadge(g,glyph);
+            g.Restore(state);
+        }
+    }
+
+    private static void DrawBadge(Graphics g,Glyph glyph,bool selected=false)
+    {
+        using var fill=new SolidBrush(selected?Blue:Color.FromArgb(224,238,247));
+        g.FillEllipse(fill,0,0,24,24);
+        var transform=g.Save();
+        g.TranslateTransform(4,4);
+        DrawGlyph(g,glyph,selected?Color.White:Blue);
+        g.Restore(transform);
+        if(selected)
+        {
+            g.FillEllipse(Brushes.White,15,0,9,9);
+            using var check=new Pen(Blue,1.2f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+            g.DrawLines(check,[new PointF(17.3f,4.4f),new PointF(19,6),new PointF(21.8f,2.9f)]);
+        }
+    }
+
+    private static void DrawGlyph(Graphics g,Glyph glyph,Color color)
+    {
+        using var pen=new Pen(color,1.35f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        switch(glyph)
+        {
+            case Glyph.Roll:
+                g.DrawEllipse(pen,2,2,6,9);
+                g.DrawEllipse(pen,4,5,2,3);
+                g.DrawLine(pen,5,2,13,2);
+                g.DrawLines(pen,[new Point(5,11),new Point(10,11),new Point(13,14),new Point(14,14),new Point(14,5)]);
+                break;
+            case Glyph.Margins:
+                g.DrawRectangle(pen,1,3,14,10);
+                g.DrawLine(pen,5,4,5,12);
+                g.DrawLine(pen,11,4,11,12);
+                break;
+            case Glyph.MinHeight:
+            case Glyph.MaxHeight:
+                bool max=glyph==Glyph.MaxHeight;
+                g.DrawLine(pen,2,max?2:14,14,max?2:14);
+                g.DrawLine(pen,8,5,8,11);
+                g.DrawLines(pen,[new Point(5,8),new Point(8,max?5:11),new Point(11,8)]);
+                break;
+            case Glyph.Gap:
+                g.DrawLine(pen,2,3,2,13);
+                g.DrawLine(pen,14,3,14,13);
+                g.DrawLine(pen,4,8,12,8);
+                g.DrawLines(pen,[new Point(6,6),new Point(4,8),new Point(6,10)]);
+                g.DrawLines(pen,[new Point(10,6),new Point(12,8),new Point(10,10)]);
+                break;
+            case Glyph.DesignSpacing:
+                g.DrawRectangle(pen,2,1.5f,12,3);
+                g.DrawRectangle(pen,2,11.5f,12,3);
+                g.DrawLine(pen,6,8,10,8);
+                break;
+            case Glyph.Sliders:
+                g.DrawLine(pen,2,4,5,4);
+                g.DrawLine(pen,9,4,14,4);
+                g.DrawEllipse(pen,5,2,4,4);
+                g.DrawLine(pen,2,12,8,12);
+                g.DrawLine(pen,12,12,14,12);
+                g.DrawEllipse(pen,8,10,4,4);
+                break;
+            case Glyph.Layout:
+                g.DrawRectangle(pen,2,2,12,12);
+                g.DrawLine(pen,8,2,8,14);
+                g.DrawLine(pen,8,8,14,8);
+                break;
+            case Glyph.Close:
+                g.DrawLine(pen,4,4,12,12);
+                g.DrawLine(pen,12,4,4,12);
+                break;
+        }
     }
 
     public static void ShowReport(IWin32Window owner,string text,bool english=false)
@@ -173,13 +262,12 @@ internal sealed class MatchForm : Form
 internal sealed class LayoutForm : Form
 {
     private static readonly int[] RollWidths=[1050,1270,1360,1520];
-    private readonly CheckBox[] rolls=RollWidths.Select(_=>new CheckBox{AutoSize=true,Margin=new Padding(8,8,1,2)}).ToArray();
+    private readonly CheckBox[] rolls=RollWidths.Select(_=>Ui.IconToggle()).ToArray();
     private readonly NumericUpDown[] sizes=RollWidths.Select(v=>Number(v,1,5000)).ToArray();
     private readonly NumericUpDown margin=Number(50,0,5000),minHeight=Number(300,1,2000,10),maxHeight=Number(350,1,2000,10),
         gap=Number(0,-5000,100,decimalPlaces:2),groupGap=Number(12,12,2000);
-    private readonly TextBox extraRoll=new(){Width=92,PlaceholderText="Не задана"};
-    private readonly CheckBox useExtraRoll=new(){Name="useExtraRoll",Appearance=Appearance.Button,AutoSize=true,
-        Anchor=AnchorStyles.Left,Margin=new Padding(0,0,4,0),Cursor=Cursors.Hand};
+    private readonly TextBox extraRoll=new(){Width=74,TextAlign=HorizontalAlignment.Right};
+    private readonly CheckBox useExtraRoll=Ui.IconToggle();
     private readonly CheckBox maxFill=new(){Checked=true,AutoSize=true,Margin=new Padding(12,6,0,0)};
     private readonly CheckBox rotation=new(){Text="Всем разрешить 90°",AutoSize=true,Margin=new Padding(12,6,0,0)};
     private readonly ComboBox mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=255};
@@ -274,7 +362,7 @@ internal sealed class LayoutForm : Form
             Text = T("Разложить наклейки", "Lay Out Stickers");
             title.Text = $"{Path.GetFileName(document)}    ·    {T(notice,sourceNotice)}    ·    {T($"Видов {arts.Length}",$"Designs: {arts.Length}")}";
         });
-        var cutSettings=new Button { AutoSize=true };
+        var cutSettings=new Button { AutoSize=true,ForeColor=Ui.Blue };
         Ui.AddIcon(cutSettings,Ui.Glyph.Sliders);
         cutSettings.Click+=(_,_)=>ContourSettingsRequested?.Invoke();
         Bind(() => {
@@ -308,6 +396,22 @@ internal sealed class LayoutForm : Form
         head.Controls.Add(Ui.Flow(language,cutSettings,debug,title));
         var fields=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=6,RowCount=4,Margin=new Padding(0,5,0,7)};
         for(int i=0;i<6;i++)fields.ColumnStyles.Add(new(SizeType.Percent,100f/6));
+        TableLayoutPanel ValueSlot(Control icon,Control value)
+        {
+            var slot=new TableLayoutPanel
+            {
+                ColumnCount=2,RowCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Anchor=AnchorStyles.Left
+            };
+            slot.ColumnStyles.Add(new(SizeType.AutoSize));
+            slot.ColumnStyles.Add(new(SizeType.Absolute,value.Width));
+            icon.Anchor=AnchorStyles.Left;
+            icon.Margin=new Padding(0,0,4,0);
+            value.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            value.Margin=Padding.Empty;
+            slot.Controls.Add(icon,0,0);
+            slot.Controls.Add(value,1,0);
+            return slot;
+        }
         void Field(int col,int row,string caption,string englishCaption,Control input,string hint,string englishHint,int span=1)
         {
             var label=Ui.Caption("",true);
@@ -321,30 +425,27 @@ internal sealed class LayoutForm : Form
             label.Margin=new Padding(5,6,2,2);
             fields.Controls.Add(label,col,row);
             fields.SetColumnSpan(label,span);
-            input.Margin=new Padding(5,2,12,6);
-            input.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            input.Margin=new Padding(5,2,4,6);
             fields.Controls.Add(input,col,row+1);
             fields.SetColumnSpan(input,span);
         }
         for(int i=0;i<4;i++)
         {
-            var slot=new TableLayoutPanel{ColumnCount=2,RowCount=1,Margin=Padding.Empty,AutoSize=true};
-            slot.ColumnStyles.Add(new(SizeType.AutoSize));slot.ColumnStyles.Add(new(SizeType.Percent,100));
-            rolls[i].Anchor=AnchorStyles.Left;rolls[i].Margin=new Padding(0,0,7,0);
-            sizes[i].Margin=Padding.Empty;sizes[i].Anchor=AnchorStyles.Left|AnchorStyles.Right;
-            slot.Controls.Add(rolls[i],0,0);slot.Controls.Add(sizes[i],1,0);
-            Field(i,0,$"Ширина рулона {i+1}, мм",$"Roll {i+1} width, mm",slot,
-                "Отметьте рулон, чтобы включить его в расчёт.","Select the roll to include it in the layout.");
+            int rollNumber=i+1;
+            var roll=rolls[i];
+            var width=sizes[i];
+            Ui.AddIcon(roll,Ui.Glyph.Roll);
+            Field(i,0,$"Ширина рулона {rollNumber}, мм",$"Roll {rollNumber} width, mm",ValueSlot(roll,width),
+                "Нажмите на значок рулона, чтобы включить или выключить эту ширину.",
+                "Click the roll icon to include or exclude this width.");
+            Bind(()=>{
+                roll.AccessibleName=T($"Использовать рулон {rollNumber}",$"Use roll {rollNumber}");
+                width.AccessibleName=T($"Ширина рулона {rollNumber}, мм",$"Roll {rollNumber} width, mm");
+            });
         }
-        var extraSlot=new TableLayoutPanel{ColumnCount=2,RowCount=1,AutoSize=true};
-        extraSlot.ColumnStyles.Add(new(SizeType.AutoSize));
-        extraSlot.ColumnStyles.Add(new(SizeType.Percent,100));
-        extraRoll.Anchor=AnchorStyles.Left|AnchorStyles.Right;
-        extraRoll.Margin=Padding.Empty;
-        extraSlot.Controls.Add(useExtraRoll,0,0);
-        extraSlot.Controls.Add(extraRoll,1,0);
-        Ui.AddIcon(useExtraRoll,Ui.Glyph.Switch);
-        Field(4,0,"Своя ширина, мм","Custom width, mm",extraSlot,
+        useExtraRoll.Name="useExtraRoll";
+        Ui.AddIcon(useExtraRoll,Ui.Glyph.Roll);
+        Field(4,0,"Своя ширина, мм","Custom width, mm",ValueSlot(useExtraRoll,extraRoll),
             "Дополнительная ширина рулона.","Additional roll width.");
         void UpdateExtraRoll()
         {
@@ -356,15 +457,15 @@ internal sealed class LayoutForm : Form
         }
         Bind(UpdateExtraRoll);
         useExtraRoll.CheckedChanged+=(_,_)=>UpdateExtraRoll();
-        Field(5,0,"Поля всего, мм","Total margins, mm",margin,
+        Field(5,0,"Поля всего, мм","Total margins, mm",ValueSlot(Ui.FieldIcon(Ui.Glyph.Margins),margin),
             "Сумма полей по двум краям рулона.","Combined margins on both edges of the roll.");
-        Field(0,2,"Высота блока от, мм","Min. block height, mm",minHeight,
+        Field(0,2,"Высота блока от, мм","Min. block height, mm",ValueSlot(Ui.FieldIcon(Ui.Glyph.MinHeight),minHeight),
             "Нижняя граница высоты блока.","Minimum allowed block height.");
-        Field(1,2,"Высота блока до, мм","Max. block height, mm",maxHeight,
+        Field(1,2,"Высота блока до, мм","Max. block height, mm",ValueSlot(Ui.FieldIcon(Ui.Glyph.MaxHeight),maxHeight),
             "Верхняя граница высоты блока.","Maximum allowed block height.");
-        Field(2,2,"Зазор, мм","Gap, mm",gap,
+        Field(2,2,"Зазор, мм","Gap, mm",ValueSlot(Ui.FieldIcon(Ui.Glyph.Gap),gap),
             "При максимальном заполнении зазор может меняться на ±25% для экономии материала. Ноль и перекрытие всегда фиксированы.","Maximum fill can adjust spacing by ±25% to save material. Zero and negative gaps remain fixed.");
-        Field(3,2,"Между видами, мм","Design spacing, mm",groupGap,
+        Field(3,2,"Между видами, мм","Design spacing, mm",ValueSlot(Ui.FieldIcon(Ui.Glyph.DesignSpacing),groupGap),
             "Расстояние между разными видами на общей странице.","Distance between different designs on a shared page.");
         void TranslateChoices(ComboBox box, string[] options)
         {
@@ -376,6 +477,7 @@ internal sealed class LayoutForm : Form
         Bind(() => TranslateChoices(destination,english
             ? ["On new pages","On the current page"]
             : ["На новых страницах","На текущей странице"]));
+        destination.Anchor=AnchorStyles.Left|AnchorStyles.Right;
         Field(4,2,"Размещение","Place results",destination,
             "Создайте новые страницы или добавьте раскладку под образцами текущей страницы.",
             "Create new pages or place the layout below the samples on the current page.",2);
@@ -720,5 +822,6 @@ internal sealed class LayoutForm : Form
         }
     }
     private static NumericUpDown Number(int value,int min,int max,decimal step=1,int decimalPlaces=0)=>new CompactNumber()
-        {Minimum=min,Maximum=max,Increment=step,Width=110,DecimalPlaces=decimalPlaces,Value=value};
+        {Minimum=min,Maximum=max,Increment=step,Width=decimalPlaces>0?78:74,TextAlign=HorizontalAlignment.Right,
+            DecimalPlaces=decimalPlaces,Value=value};
 }
