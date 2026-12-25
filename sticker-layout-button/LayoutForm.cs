@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Text.Json;
 
@@ -42,6 +43,62 @@ internal static class Ui
         ReadOnly=true,FillWeight=104,DefaultCellStyle=new DataGridViewCellStyle{NullValue=null,Padding=new Padding(4)}};
     public static Button ActionButton(string text)=>new(){Text=text,AutoSize=true,BackColor=Blue,ForeColor=Color.White,
         FlatStyle=FlatStyle.Flat,Padding=new Padding(13,5,13,5),Cursor=Cursors.Hand};
+
+    internal enum Glyph { Switch, Sliders, Layout, Close }
+
+    internal static void AddIcon(ButtonBase button,Glyph glyph)
+    {
+        int iconWidth=glyph==Glyph.Switch?24:16;
+        Bitmap? image=null;
+        void Update()
+        {
+            var next=new Bitmap(button.LogicalToDeviceUnits(iconWidth),button.LogicalToDeviceUnits(16));
+            using var g=Graphics.FromImage(next);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.ScaleTransform((float)next.Width/iconWidth,next.Height/16f);
+            Color color=button.Enabled?button.ForeColor:SystemColors.GrayText;
+            using var pen=new Pen(color,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+            switch(glyph)
+            {
+                case Glyph.Switch:
+                    bool on=((CheckBox)button).Checked;
+                    using(var track=new Pen(on?Blue:Color.FromArgb(110,126,143),12)
+                        {StartCap=LineCap.Round,EndCap=LineCap.Round})
+                        g.DrawLine(track,7,8,17,8);
+                    g.FillEllipse(Brushes.White,on?13:3,4,8,8);
+                    break;
+                case Glyph.Sliders:
+                    g.DrawLine(pen,2,4,5,4);
+                    g.DrawLine(pen,9,4,14,4);
+                    g.DrawEllipse(pen,5,2,4,4);
+                    g.DrawLine(pen,2,12,8,12);
+                    g.DrawLine(pen,12,12,14,12);
+                    g.DrawEllipse(pen,8,10,4,4);
+                    break;
+                case Glyph.Layout:
+                    g.DrawRectangle(pen,2,2,12,12);
+                    g.DrawLine(pen,8,2,8,14);
+                    g.DrawLine(pen,8,8,14,8);
+                    break;
+                case Glyph.Close:
+                    g.DrawLine(pen,4,4,12,12);
+                    g.DrawLine(pen,12,4,4,12);
+                    break;
+            }
+            button.Image=next;
+            image?.Dispose();
+            image=next;
+        }
+        button.TextImageRelation=TextImageRelation.ImageBeforeText;
+        button.HandleCreated+=(_,_)=>Update();
+        button.DpiChangedAfterParent+=(_,_)=>Update();
+        button.EnabledChanged+=(_,_)=>Update();
+        if(glyph==Glyph.Switch && button is CheckBox toggle)
+            toggle.CheckedChanged+=(_,_)=>Update();
+        button.Disposed+=(_,_)=>image?.Dispose();
+        Update();
+    }
+
     public static void ShowReport(IWin32Window owner,string text,bool english=false)
     {
         using var form=new Form{Text=english?"Layout complete":"Раскладка готова",StartPosition=FormStartPosition.CenterParent,
@@ -121,6 +178,8 @@ internal sealed class LayoutForm : Form
     private readonly NumericUpDown margin=Number(50,0,5000),minHeight=Number(300,1,2000,10),maxHeight=Number(350,1,2000,10),
         gap=Number(0,-5000,100,decimalPlaces:2),groupGap=Number(12,12,2000);
     private readonly TextBox extraRoll=new(){Width=92,PlaceholderText="Не задана"};
+    private readonly CheckBox useExtraRoll=new(){Name="useExtraRoll",Appearance=Appearance.Button,AutoSize=true,
+        Anchor=AnchorStyles.Left,Margin=new Padding(0,0,4,0),Cursor=Cursors.Hand};
     private readonly CheckBox maxFill=new(){Checked=true,AutoSize=true,Margin=new Padding(12,6,0,0)};
     private readonly CheckBox rotation=new(){Text="Всем разрешить 90°",AutoSize=true,Margin=new Padding(12,6,0,0)};
     private readonly ComboBox mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=255};
@@ -186,7 +245,8 @@ internal sealed class LayoutForm : Form
     private string ArtTitle(Artwork art) => art.DisplayTitle(english);
 
     private record RowState(int? Count,bool Rotate,bool Enabled,int? SourceCount=null,string? Document=null);
-    private record Prefs(decimal[] Sizes,bool[] Selected,string Extra,Settings Last,Dictionary<string,RowState>? Rows=null);
+    private record Prefs(decimal[] Sizes,bool[] Selected,string Extra,Settings Last,
+        Dictionary<string,RowState>? Rows=null,bool? UseExtraRoll=null);
     public Settings? Settings {get;private set;}
     public Order[] Orders {get;private set;}=[];
     public bool SelectionChanged {get;private set;}
@@ -215,6 +275,7 @@ internal sealed class LayoutForm : Form
             title.Text = $"{Path.GetFileName(document)}    ·    {T(notice,sourceNotice)}    ·    {T($"Видов {arts.Length}",$"Designs: {arts.Length}")}";
         });
         var cutSettings=new Button { AutoSize=true };
+        Ui.AddIcon(cutSettings,Ui.Glyph.Sliders);
         cutSettings.Click+=(_,_)=>ContourSettingsRequested?.Invoke();
         Bind(() => {
             cutSettings.Text=T("Цвета контуров резки","Cut contour colors");
@@ -275,8 +336,26 @@ internal sealed class LayoutForm : Form
             Field(i,0,$"Ширина рулона {i+1}, мм",$"Roll {i+1} width, mm",slot,
                 "Отметьте рулон, чтобы включить его в расчёт.","Select the roll to include it in the layout.");
         }
-        Field(4,0,"Своя ширина, мм","Custom width, mm",extraRoll,
+        var extraSlot=new TableLayoutPanel{ColumnCount=2,RowCount=1,AutoSize=true};
+        extraSlot.ColumnStyles.Add(new(SizeType.AutoSize));
+        extraSlot.ColumnStyles.Add(new(SizeType.Percent,100));
+        extraRoll.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+        extraRoll.Margin=Padding.Empty;
+        extraSlot.Controls.Add(useExtraRoll,0,0);
+        extraSlot.Controls.Add(extraRoll,1,0);
+        Ui.AddIcon(useExtraRoll,Ui.Glyph.Switch);
+        Field(4,0,"Своя ширина, мм","Custom width, mm",extraSlot,
             "Дополнительная ширина рулона.","Additional roll width.");
+        void UpdateExtraRoll()
+        {
+            extraRoll.Enabled=useExtraRoll.Checked;
+            useExtraRoll.AccessibleName=T("Использовать свою ширину","Use custom width");
+            hints.SetToolTip(useExtraRoll,useExtraRoll.Checked
+                ? T("Выключить свою ширину","Turn off custom width")
+                : T("Включить свою ширину","Turn on custom width"));
+        }
+        Bind(UpdateExtraRoll);
+        useExtraRoll.CheckedChanged+=(_,_)=>UpdateExtraRoll();
         Field(5,0,"Поля всего, мм","Total margins, mm",margin,
             "Сумма полей по двум краям рулона.","Combined margins on both edges of the roll.");
         Field(0,2,"Высота блока от, мм","Min. block height, mm",minHeight,
@@ -345,6 +424,7 @@ internal sealed class LayoutForm : Form
             {
                 for(int i=0;i<4;i++){sizes[i].Value=decimal.Round(pref.Sizes[i]);rolls[i].Checked=pref.Selected[i];}
                 extraRoll.Text=pref.Extra;
+                useExtraRoll.Checked=pref.UseExtraRoll ?? !string.IsNullOrWhiteSpace(pref.Extra);
                 minHeight.Value=decimal.Round(last.MinHeight);maxHeight.Value=decimal.Round(last.MaxHeight);gap.Value=last.Gap;
                 margin.Value=decimal.Round(last.Margin);rotation.Checked=last.Rotate;
                 maxFill.Checked=last.MaxFill;
@@ -373,7 +453,7 @@ internal sealed class LayoutForm : Form
             grid.Columns["qty"]!.HeaderText=T("Тираж, шт.","Quantity");
             grid.Columns["status"]!.HeaderText=T("Распознавание","Recognition");
             grid.Columns["use"]!.ToolTipText=T("Включить наклейки этого вида в раскладку.","Include this design in the layout.");
-            grid.Columns["icon"]!.ToolTipText=T("Нажмите на образец, чтобы выделить исходник в CorelDRAW.","Click a sample to select the source in CorelDRAW.");
+            grid.Columns["icon"]!.ToolTipText=T("Нажмите на строку, чтобы выделить и приблизить исходник в CorelDRAW.","Click a row to select and zoom to the source in CorelDRAW.");
             grid.Columns["rotate"]!.ToolTipText=T("Разрешить поворот этого вида на 90°.","Allow 90° rotation for this design.");
             grid.Columns["qty"]!.ToolTipText=T("Минимальный тираж каждого вида.","Minimum quantity for each design.");
             fillFirst.AccessibleName=T("Тираж как в первой строке","Use the quantity from the first row");
@@ -423,10 +503,11 @@ internal sealed class LayoutForm : Form
             if(e.Control is QuantityEditor editor)editor.ClipboardShortcut=HandleClipboard;
         };
         grid.CurrentCellDirtyStateChanged+=(_,_)=>{if(grid.IsCurrentCellDirty && grid.CurrentCell is DataGridViewCheckBoxCell)grid.CommitEdit(DataGridViewDataErrorContexts.Commit);};
-        grid.CellClick+=(_,e)=>{
-            if(e.RowIndex<0 || e.ColumnIndex is not (1 or 2) || highlight==null)return;
-            try {SelectionChanged=true;highlight(arts[e.RowIndex]);error.Text="";}
-            catch(Exception exc){error.Text=Ui.ErrorMessage(exc,"Could not select the object in CorelDRAW.");}
+        grid.CellMouseClick+=(_,e)=>{
+            if(e.Button!=MouseButtons.Left || e.RowIndex<0 || highlight==null ||
+                grid.Rows[e.RowIndex].Tag is not Artwork art)return;
+            try {SelectionChanged=true;highlight(art);error.Text="";}
+            catch(Exception exc){error.Text=Ui.ErrorMessage(exc,"Could not show the source in CorelDRAW.");}
         };
         bool syncing=false;
         void SyncRotate()
@@ -489,6 +570,8 @@ internal sealed class LayoutForm : Form
         var foot=new TableLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,ColumnCount=1};
         foot.Controls.Add(error);
         var run=Ui.ActionButton("Разложить");var cancel=Ui.Cancel();
+        Ui.AddIcon(run,Ui.Glyph.Layout);
+        Ui.AddIcon(cancel,Ui.Glyph.Close);
         run.Click+=(_,_)=>ReadSettings();
         var resultHint=Ui.Caption("");
         Bind(() => {
@@ -522,11 +605,15 @@ internal sealed class LayoutForm : Form
         foreach(var field in sizes.Concat([minHeight,maxHeight,margin,groupGap,gap]))
             field.Value=decimal.Round(field.Value,field.DecimalPlaces,MidpointRounding.AwayFromZero);
         var widths=sizes.Where((_,i)=>rolls[i].Checked).Select(n=>n.Value).ToList();
-        if(!string.IsNullOrWhiteSpace(extraRoll.Text))
+        if(useExtraRoll.Checked)
         {
             if(!decimal.TryParse(extraRoll.Text.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var w)
                 || w<1 || w>5000)
-            {error.Text=T("Своя ширина должна быть от 1 до 5000 мм.","Custom width must be between 1 and 5000 mm.");return;}
+            {
+                error.Text=T("Своя ширина должна быть от 1 до 5000 мм.","Custom width must be between 1 and 5000 mm.");
+                extraRoll.Focus();
+                return;
+            }
             w=decimal.Round(w,MidpointRounding.AwayFromZero);extraRoll.Text=w.ToString("0");widths.Add(w);
         }
         if(widths.Count==0 || minHeight.Value>maxHeight.Value || widths.Any(w=>w<=margin.Value))
@@ -558,7 +645,8 @@ internal sealed class LayoutForm : Form
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PrefPath)!);
-            var prefs=new Prefs(sizes.Select(v=>v.Value).ToArray(),rolls.Select(r=>r.Checked).ToArray(),extraRoll.Text,Settings,memory.TakeLast(500).ToDictionary());
+            var prefs=new Prefs(sizes.Select(v=>v.Value).ToArray(),rolls.Select(r=>r.Checked).ToArray(),
+                extraRoll.Text,Settings,memory.TakeLast(500).ToDictionary(),useExtraRoll.Checked);
             var tmp=PrefPath+Guid.NewGuid().ToString("N");
             File.WriteAllText(tmp,JsonSerializer.Serialize(prefs));
             File.Move(tmp,PrefPath,true);

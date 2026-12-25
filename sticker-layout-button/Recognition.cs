@@ -123,7 +123,18 @@ internal static partial class Drawing
     {
         Check(ReferenceEquals(app.ActiveDocument,doc) && doc.ActivePage.Index==page,"Активная страница изменилась.","The active page changed.");
         var ids=art.Selection.ToHashSet();
-        Range(app,All(doc.ActivePage.Shapes).Where(s=>ids.Contains(s.StaticID))).CreateSelection();
+        var source=Range(app,All(doc.ActivePage.Shapes).Where(s=>ids.Contains(s.StaticID)));
+        Check(source.Count>0,"Исходный объект не найден на странице.","The source object was not found on the page.");
+        source.CreateSelection();
+        if(app.ActiveSelectionRange.Count>0)
+        {
+            try { app.ActiveWindow.ActiveView.ToFitSelection(); }
+            catch(COMException)
+            {
+                throw new LayoutMessageException("Объект выделен, но CorelDRAW не смог его приблизить.",
+                    "The object was selected, but CorelDRAW could not zoom to it.");
+            }
+        }
         return true;
     }
 
